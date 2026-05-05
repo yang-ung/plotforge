@@ -2,6 +2,7 @@ let workspacePayload = null;
 let workspaceIndex = null;
 let codexStatus = null;
 let activeWorkspaceId = 'royal-mystery';
+let graphViewState = { chapter: null, filters: new Set(['character', 'faction', 'place', 'knowledge', 'source']) };
 
 const SUMMARY_LABELS = {
   entity_count: '엔티티 수',
@@ -31,9 +32,6 @@ async function loadWorkspace(workspaceId = activeWorkspaceId) {
   renderProject(payload.project);
   renderSummary(payload.summary);
   renderGraph(payload.graph);
-  renderEntityCards(payload.entities);
-  renderRelations(payload.relations);
-  renderKnowledge(payload.knowledge_facts);
   renderSceneCards(payload.scenes);
   renderIssues(payload.scene_validation_issues);
   renderWritings(payload.writings);
@@ -95,54 +93,127 @@ function renderSummary(summary) {
 }
 
 function renderGraph(graph) {
-  const nodes = graph?.nodes || [];
-  const edges = graph?.edges || [];
-  if (!nodes.length) {
-    document.getElementById('graph').innerHTML = '<div class="card">표시할 엔티티가 없습니다.</div>';
+  const allNodes = graph?.nodes || [];
+  const allEdges = graph?.edges || [];
+  if (!allNodes.length) {
+    document.getElementById('graph').innerHTML = '<div class="card">표시할 노드가 없습니다.</div>';
     return;
   }
-  const selectedId = nodes.some(node => node.id === window.selectedGraphNodeId) ? window.selectedGraphNodeId : nodes[0].id;
+
+  if (graphViewState.chapter === null || graphViewState.chapter === undefined) {
+    graphViewState.chapter = graph.timeline?.default_chapter ?? 0;
+  }
+  const selectedChapter = Number(graphViewState.chapter);
+  const filters = graphViewState.filters?.size ? graphViewState.filters : new Set((graph.filters || []).map(item => item.id));
+  const visibleNodes = allNodes.filter(node => filters.has(node.type));
+  const visibleNodeIds = new Set(visibleNodes.map(node => node.id));
+  const visibleEdges = allEdges.filter(edge => visibleNodeIds.has(edge.subject_id) && visibleNodeIds.has(edge.object_id));
+  const selectedId = visibleNodes.some(node => node.id === window.selectedGraphNodeId) ? window.selectedGraphNodeId : visibleNodes[0]?.id;
   window.selectedGraphNodeId = selectedId;
-  const selectedNode = nodes.find(node => node.id === selectedId) || nodes[0];
-  const nodeById = Object.fromEntries(nodes.map(node => [node.id, node]));
+  const selectedNode = visibleNodes.find(node => node.id === selectedId) || visibleNodes[0] || allNodes[0];
+  const nodeById = Object.fromEntries(visibleNodes.map(node => [node.id, node]));
+
   document.getElementById('graph').innerHTML = `
+    <div class="graph-controls" aria-label="그래프 필터">
+      <div>
+        <div class="control-title">그래프 필터</div>
+        <div class="filter-row">
+          ${(graph.filters || []).map(filter => `
+            <label class="filter-pill ${filters.has(filter.id) ? 'active' : ''}">
+              <input type="checkbox" data-graph-filter="${escapeHtml(filter.id)}" ${filters.has(filter.id) ? 'checked' : ''} />
+              ${escapeHtml(filter.label)}
+            </label>
+          `).join('')}
+        </div>
+      </div>
+      <div class="timeline-control">
+        <div class="control-title">시간축 <strong>${selectedChapter}장</strong></div>
+        <input id="graph-chapter-range" type="range" min="${graph.timeline?.min_chapter ?? 0}" max="${graph.timeline?.max_chapter ?? 0}" step="1" value="${selectedChapter}" aria-label="시간축" />
+        <div class="timeline-scale">
+          ${(graph.timeline?.chapters || []).map(chapter => `<button type="button" data-chapter-jump="${chapter}" class="${chapter === selectedChapter ? 'active' : ''}">${chapter}장</button>`).join('')}
+        </div>
+      </div>
+    </div>
     <div class="graph-shell">
       <div class="graph-canvas" aria-label="그래프 캔버스">
         <svg class="graph-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          ${edges.map(edge => {
-            const source = nodeById[edge.subject_id];
-            const target = nodeById[edge.object_id];
-            if (!source || !target) return '';
-            return `<line class="${edge.subject_id === selectedId || edge.object_id === selectedId ? 'related' : ''}" x1="${source.x}" y1="${source.y}" x2="${target.x}" y2="${target.y}" />`;
-          }).join('')}
+          ${visibleEdges.map(edge => renderGraphLine(edge, nodeById, selectedId, selectedChapter)).join('')}
         </svg>
-        ${edges.map(edge => renderGraphEdgeLabel(edge, nodeById, selectedId)).join('')}
-        ${nodes.map(node => `
-          <button class="graph-node node-${escapeHtml(node.type)} ${node.id === selectedId ? 'active' : ''}" style="left:${node.x}%; top:${node.y}%" data-node-id="${node.id}" onpointerdown="selectGraphNode('${escapeHtml(node.id)}')" onclick="selectGraphNode('${escapeHtml(node.id)}')" type="button" aria-label="${escapeHtml(node.name)} 상세 보기">
-            <span class="node-orb"></span>
-            <strong>${escapeHtml(node.name)}</strong>
-            <small>${escapeHtml(node.type_label)} · 연결 ${node.degree}</small>
-          </button>
-        `).join('')}
+        ${visibleEdges.map(edge => renderGraphEdgeLabel(edge, nodeById, selectedId, selectedChapter)).join('')}
+        ${visibleNodes.map(node => renderGraphNode(node, selectedId, selectedChapter)).join('')}
       </div>
       <aside id="graph-detail" class="graph-detail" aria-label="노드 상세">
-        ${renderGraphDetail(selectedNode)}
+        ${renderGraphDetail(selectedNode, selectedChapter, visibleEdges)}
       </aside>
     </div>
   `;
-  document.querySelectorAll('.graph-node').forEach(button => {
+
+  document.getElementById('graph').querySelectorAll('[data-graph-filter]').forEach(input => {
+    input.addEventListener('change', event => {
+      const value = event.target.dataset.graphFilter;
+      if (event.target.checked) graphViewState.filters.add(value);
+      else graphViewState.filters.delete(value);
+      renderGraph(workspacePayload.graph);
+    });
+  });
+  const range = document.getElementById('graph-chapter-range');
+  if (range) {
+    range.addEventListener('input', event => {
+      graphViewState.chapter = Number(event.target.value);
+      renderGraph(workspacePayload.graph);
+    });
+  }
+  document.getElementById('graph').querySelectorAll('[data-chapter-jump]').forEach(button => {
+    button.addEventListener('click', () => {
+      graphViewState.chapter = Number(button.dataset.chapterJump);
+      renderGraph(workspacePayload.graph);
+    });
+  });
+  document.getElementById('graph').querySelectorAll('.graph-node').forEach(button => {
+    button.addEventListener('pointerdown', () => selectGraphNode(button.dataset.nodeId));
     button.addEventListener('click', () => selectGraphNode(button.dataset.nodeId));
   });
 }
 
-function renderGraphEdgeLabel(edge, nodeById, selectedId) {
+function renderGraphLine(edge, nodeById, selectedId, selectedChapter) {
+  const source = nodeById[edge.subject_id];
+  const target = nodeById[edge.object_id];
+  if (!source || !target) return '';
+  const related = edge.subject_id === selectedId || edge.object_id === selectedId ? 'related' : '';
+  const inactive = spanContains(edge.span, selectedChapter) ? '' : 'inactive';
+  const knowledge = edge.kind === 'knowledge' ? 'knowledge-link' : '';
+  return `<line class="${related} ${inactive} ${knowledge}" x1="${source.x}" y1="${source.y}" x2="${target.x}" y2="${target.y}" />`;
+}
+
+function renderGraphNode(node, selectedId, selectedChapter) {
+  const active = spanContains(node.span, selectedChapter);
+  return `
+    <button class="graph-node node-${escapeHtml(node.type)} ${node.id === selectedId ? 'active' : ''} ${active ? 'valid-now' : 'inactive'}" style="left:${node.x}%; top:${node.y}%" data-node-id="${escapeHtml(node.id)}" type="button" aria-label="${escapeHtml(node.name)} 상세 보기">
+      <span class="node-orb"></span>
+      <strong>${escapeHtml(node.name)}</strong>
+      <small>${escapeHtml(node.type_label)} · 연결 ${node.degree} · ${escapeHtml(node.span_label || '전체')}</small>
+    </button>
+  `;
+}
+
+function renderGraphEdgeLabel(edge, nodeById, selectedId, selectedChapter) {
   const source = nodeById[edge.subject_id];
   const target = nodeById[edge.object_id];
   if (!source || !target) return '';
   const left = (source.x + target.x) / 2;
   const top = (source.y + target.y) / 2;
   const related = edge.subject_id === selectedId || edge.object_id === selectedId ? 'related' : '';
-  return `<div class="graph-edge-label ${related}" style="left:${left}%; top:${top}%">${escapeHtml(edge.predicate_label || predicateLabel(edge.predicate))}</div>`;
+  const inactive = spanContains(edge.span, selectedChapter) ? '' : 'inactive';
+  return `<div class="graph-edge-label ${related} ${inactive}" style="left:${left}%; top:${top}%">${escapeHtml(edge.label || edge.predicate_label || predicateLabel(edge.predicate))}</div>`;
+}
+
+function spanContains(span, chapter) {
+  if (!span) return true;
+  const start = span.start_chapter;
+  const end = span.end_chapter;
+  if (start !== null && start !== undefined && chapter < start) return false;
+  if (end !== null && end !== undefined && chapter > end) return false;
+  return true;
 }
 
 function selectGraphNode(nodeId) {
@@ -150,28 +221,30 @@ function selectGraphNode(nodeId) {
   renderGraph(workspacePayload.graph);
 }
 
-function renderGraphDetail(node) {
+function renderGraphDetail(node, selectedChapter, visibleEdges) {
   const entity = (workspacePayload?.entities || []).find(item => item.id === node.id) || node;
-  const relations = (workspacePayload?.relations || []).filter(relation => relation.subject_id === node.id || relation.object_id === node.id);
-  const knowledge = (workspacePayload?.knowledge_facts || []).filter(fact => fact.knower_id === node.id);
-  const writings = (workspacePayload?.writings || []).filter(writing => writing.impact?.referenced_entities?.some(item => item.entity_id === node.id));
+  const relations = visibleEdges.filter(edge => edge.subject_id === node.id || edge.object_id === node.id);
+  const writings = (workspacePayload?.writings || []).filter(writing => writing.impact?.referenced_entities?.some(item => item.entity_id === node.id) || writing.impact?.knowledge_changes?.some(item => item.fact_id === node.id));
+  const validNow = spanContains(node.span, selectedChapter);
   return `
-    <div class="detail-kicker">노드 상세</div>
+    <div class="detail-kicker">노드 상세 · ${selectedChapter}장</div>
     <h3>${escapeHtml(entity.name)}</h3>
-    <span class="badge">${escapeHtml(entity.type_label || node.type_label)}</span>
+    <div class="detail-badges">
+      <span class="badge">${escapeHtml(entity.type_label || node.type_label)}</span>
+      <span class="validity-badge ${validNow ? 'on' : 'off'}">${validNow ? '현재 유효' : '아직/더 이상 비유효'}</span>
+    </div>
     <p>${escapeHtml(entity.summary || '')}</p>
+    <p class="muted">유효 구간: ${escapeHtml(entity.span_label || node.span_label || '전체')}</p>
+    ${entity.certainty !== undefined ? `<p class="muted">확신도: ${entity.certainty}</p>` : ''}
+    ${entity.source ? `<p class="muted">출처: ${escapeHtml(entity.source)}</p>` : ''}
     ${entity.desires?.length ? `<p class="muted">욕망: ${entity.desires.map(escapeHtml).join(', ')}</p>` : ''}
     ${entity.fears?.length ? `<p class="muted">두려움: ${entity.fears.map(escapeHtml).join(', ')}</p>` : ''}
     ${entity.secrets?.length ? `<p class="muted">비밀: ${entity.secrets.map(escapeHtml).join(', ')}</p>` : ''}
     ${entity.ideology ? `<p class="muted">이념: ${escapeHtml(entity.ideology)}</p>` : ''}
     ${entity.region ? `<p class="muted">지역: ${escapeHtml(entity.region)}</p>` : ''}
     <div class="detail-section">
-      <strong>연결</strong>
-      ${relations.length ? `<ul>${relations.map(relation => `<li>${escapeHtml(relation.subject_name)} → ${escapeHtml(predicateLabel(relation.predicate))} → ${escapeHtml(relation.object_name)}</li>`).join('')}</ul>` : '<p class="muted">연결 없음</p>'}
-    </div>
-    <div class="detail-section">
-      <strong>지식</strong>
-      ${knowledge.length ? `<ul>${knowledge.map(fact => `<li>${escapeHtml(fact.fact)} · 확신도 ${fact.certainty}</li>`).join('')}</ul>` : '<p class="muted">해당 엔티티가 알고 있는 지식 없음</p>'}
+      <strong>이 시점의 연결</strong>
+      ${relations.length ? `<ul>${relations.map(edge => `<li class="${spanContains(edge.span, selectedChapter) ? '' : 'muted'}">${escapeHtml(edge.subject_name)} → ${escapeHtml(edge.label || predicateLabel(edge.predicate))} → ${escapeHtml(edge.object_name)} <small>(${escapeHtml(edge.span_label || '전체')})</small></li>`).join('')}</ul>` : '<p class="muted">표시 중인 연결 없음</p>'}
     </div>
     <div class="detail-section">
       <strong>사용 회차</strong>

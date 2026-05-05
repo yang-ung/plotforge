@@ -40,8 +40,13 @@ def test_workspace_detail_contains_distinct_story_content_and_writing_impacts() 
     assert "graph" in royal
     assert royal["graph"]["nodes"]
     assert royal["graph"]["edges"]
+    assert royal["graph"]["timeline"]["chapters"]
+    assert {node["type"] for node in royal["graph"]["nodes"]} >= {"character", "faction", "place", "knowledge"}
+    assert any(node["id"] == "know_arin_poison" and node["span_label"] == "2장부터" for node in royal["graph"]["nodes"])
+    assert any(edge["kind"] == "knowledge" and edge["span_label"] == "2장부터" for edge in royal["graph"]["edges"])
+    assert {item["id"] for item in royal["graph"]["filters"]} >= {"character", "faction", "place", "knowledge"}
     assert all("x" in node and "y" in node and "degree" in node for node in royal["graph"]["nodes"])
-    assert all("subject_id" in edge and "object_id" in edge for edge in royal["graph"]["edges"])
+    assert all("subject_id" in edge and "object_id" in edge and "span" in edge for edge in royal["graph"]["edges"])
 
 
 def test_analyze_writing_text_reports_entity_relation_and_knowledge_changes() -> None:
@@ -76,7 +81,14 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "회차별 원고" in combined
     assert "그래프 캔버스" in combined
     assert "노드 상세" in combined
+    assert "그래프 필터" in combined
+    assert "시간축" in combined
+    assert "유효 구간" in combined
     assert "변화 분석" in combined
+    assert 'id="entities"' not in html
+    assert 'id="relations"' not in html
+    assert 'id="knowledge"' not in html
+    assert "팔란티어식 링크 분석" not in combined
     forbidden_ui_fragments = [
         "Story Ontology Workspace",
         "Workspace Summary",

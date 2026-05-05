@@ -364,14 +364,68 @@ def _append_pair_relation(changes: list[dict[str, Any]], workspace: StoryWorkspa
 
 
 def _graph_payload(workspace: StoryWorkspace) -> dict[str, Any]:
-    entities = list(workspace.entities.values())
-    degree: dict[str, int] = {entity.id: 0 for entity in entities}
+    entity_nodes = list(workspace.entities.values())
+    nodes: list[dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
+    degree: dict[str, int] = {entity.id: 0 for entity in entity_nodes}
+
+    synthetic_sources: dict[str, dict[str, Any]] = {}
+    for fact in workspace.knowledge_facts.values():
+        if fact.knower_id not in workspace.entities:
+            synthetic_sources.setdefault(
+                fact.knower_id,
+                {
+                    "id": fact.knower_id,
+                    "name": display_name_for_missing_entity(fact.knower_id),
+                    "type": "source",
+                    "type_label": "서술",
+                    "summary": "전지적 서술이나 독자만 아는 정보의 출처입니다.",
+                    "span": _span_payload(TimelineSpan()),
+                    "span_label": "전체",
+                },
+            )
+            degree[fact.knower_id] = degree.get(fact.knower_id, 0)
+
     for relation in workspace.relations.values():
         degree[relation.subject_id] = degree.get(relation.subject_id, 0) + 1
         degree[relation.object_id] = degree.get(relation.object_id, 0) + 1
-    coordinates = _graph_coordinates(len(entities))
-    return {
-        "nodes": [
+        edge = _relation_payload(relation, workspace)
+        edge.update(
+            {
+                "id": relation.id,
+                "kind": "relation",
+                "label": edge["predicate_label"],
+                "span": _span_payload(relation.span),
+                "span_label": _span_label(relation.span),
+            }
+        )
+        edges.append(edge)
+
+    for fact in workspace.knowledge_facts.values():
+        degree[fact.knower_id] = degree.get(fact.knower_id, 0) + 1
+        degree[fact.id] = degree.get(fact.id, 0) + 1
+        knower = workspace.entities.get(fact.knower_id)
+        edges.append(
+            {
+                "id": f"edge_{fact.id}",
+                "kind": "knowledge",
+                "subject_id": fact.knower_id,
+                "subject_name": knower.name if knower else display_name_for_missing_entity(fact.knower_id),
+                "predicate": "knows",
+                "predicate_label": "알고 있음",
+                "label": "알고 있음",
+                "object_id": fact.id,
+                "object_name": fact.fact,
+                "confidence": fact.certainty,
+                "certainty": fact.certainty,
+                "evidence": source_label_for_graph(fact.source),
+                "span": _span_payload(fact.span),
+                "span_label": _span_label(fact.span),
+            }
+        )
+
+    for entity in entity_nodes:
+        nodes.append(
             {
                 "id": entity.id,
                 "name": entity.name,
@@ -379,13 +433,105 @@ def _graph_payload(workspace: StoryWorkspace) -> dict[str, Any]:
                 "type_label": ENTITY_TYPE_KOREAN.get(entity.entity_type, entity.entity_type),
                 "summary": entity.summary,
                 "degree": degree.get(entity.id, 0),
-                "x": coordinates[index][0],
-                "y": coordinates[index][1],
+                "span": _span_payload(TimelineSpan()),
+                "span_label": "전체",
             }
-            for index, entity in enumerate(entities)
+        )
+    nodes.extend({**node, "degree": degree.get(node["id"], 0)} for node in synthetic_sources.values())
+    for fact in workspace.knowledge_facts.values():
+        nodes.append(
+            {
+                "id": fact.id,
+                "name": fact.fact,
+                "type": "knowledge",
+                "type_label": "지식",
+                "summary": f"{display_name_for_missing_entity(fact.knower_id) if fact.knower_id not in workspace.entities else workspace.entities[fact.knower_id].name}이(가) 알고 있는 사실",
+                "degree": degree.get(fact.id, 0),
+                "certainty": fact.certainty,
+                "source": source_label_for_graph(fact.source),
+                "knower_id": fact.knower_id,
+                "knower_name": workspace.entities[fact.knower_id].name if fact.knower_id in workspace.entities else display_name_for_missing_entity(fact.knower_id),
+                "span": _span_payload(fact.span),
+                "span_label": _span_label(fact.span),
+            }
+        )
+
+    coordinates = _graph_coordinates(len(nodes))
+    for index, node in enumerate(nodes):
+        node["x"] = coordinates[index][0]
+        node["y"] = coordinates[index][1]
+
+    return {
+        "layout": "network",
+        "nodes": nodes,
+        "edges": edges,
+        "filters": [
+            {"id": "character", "label": "인물"},
+            {"id": "faction", "label": "세력"},
+            {"id": "place", "label": "장소"},
+            {"id": "knowledge", "label": "지식"},
+            {"id": "source", "label": "서술"},
         ],
-        "edges": [_relation_payload(relation, workspace) for relation in workspace.relations.values()],
+        "timeline": _graph_timeline(workspace),
     }
+
+
+def _span_payload(span: TimelineSpan) -> dict[str, int | None]:
+    return {"start_chapter": span.start_chapter, "end_chapter": span.end_chapter}
+
+
+def _span_label(span: TimelineSpan) -> str:
+    start = span.start_chapter
+    end = span.end_chapter
+    if start is None and end is None:
+        return "전체"
+    if start is None:
+        return f"{end}장까지"
+    if end is None:
+        return f"{start}장부터"
+    if start == end:
+        return f"{start}장"
+    return f"{start}~{end}장"
+
+
+def _graph_timeline(workspace: StoryWorkspace) -> dict[str, Any]:
+    chapters = {0}
+    for relation in workspace.relations.values():
+        if relation.span.start_chapter is not None:
+            chapters.add(relation.span.start_chapter)
+        if relation.span.end_chapter is not None:
+            chapters.add(relation.span.end_chapter)
+    for fact in workspace.knowledge_facts.values():
+        if fact.span.start_chapter is not None:
+            chapters.add(fact.span.start_chapter)
+        if fact.span.end_chapter is not None:
+            chapters.add(fact.span.end_chapter)
+    chapters.update(scene.chapter for scene in workspace.scenes.values())
+    chapters.update(event.chapter for event in workspace.events.values())
+    sorted_chapters = sorted(chapters)
+    return {
+        "chapters": sorted_chapters,
+        "min_chapter": sorted_chapters[0],
+        "max_chapter": sorted_chapters[-1],
+        "default_chapter": sorted_chapters[-1],
+    }
+
+
+def display_name_for_missing_entity(entity_id: str) -> str:
+    labels = {
+        "char_narrator": "서술/독자",
+    }
+    return labels.get(entity_id, entity_id)
+
+
+def source_label_for_graph(source: str | None) -> str:
+    labels = {
+        "anonymous_letter": "익명 편지",
+        "omniscient_narration": "전지적 서술",
+        "system_log": "시스템 기록",
+        "sensor_log": "센서 기록",
+    }
+    return labels.get(source or "", source or "미상")
 
 
 def _graph_coordinates(count: int) -> list[tuple[int, int]]:

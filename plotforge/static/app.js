@@ -243,7 +243,7 @@ function renderGraphDetail(node, selectedChapter, visibleEdges) {
     ${entity.ideology ? `<p class="muted">이념: ${escapeHtml(entity.ideology)}</p>` : ''}
     ${entity.region ? `<p class="muted">지역: ${escapeHtml(entity.region)}</p>` : ''}
     <div class="detail-section">
-      <strong>이 시점의 연결</strong>
+      <strong>관련 연결</strong>
       ${relations.length ? `<ul>${relations.map(edge => `<li class="${spanContains(edge.span, selectedChapter) ? '' : 'muted'}">${escapeHtml(edge.subject_name)} → ${escapeHtml(edge.label || predicateLabel(edge.predicate))} → ${escapeHtml(edge.object_name)} <small>(${escapeHtml(edge.span_label || '전체')})</small></li>`).join('')}</ul>` : '<p class="muted">표시 중인 연결 없음</p>'}
     </div>
     <div class="detail-section">

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-DOMAIN = "pf.rsqaured.kr"
+DOMAIN = "pf.rsquared.kr"
 FORWARD_HOST = "plotforge"
 FORWARD_PORT = 8000
 CONF_PATH = Path("/opt/npm/data/nginx/proxy_host/plotforge_pf.conf")

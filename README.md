@@ -43,5 +43,5 @@ sudo python3 scripts/register_npm_proxy.py
 sudo docker restart npm-app-1
 ```
 
-That writes a manual proxy include for `pf.rsqaured.kr` and forwards it to `plotforge:8000` on the shared Docker `proxy` network.
+That writes a manual proxy include for `pf.rsquared.kr` and forwards it to `plotforge:8000` on the shared Docker `proxy` network.
 SSL can be added later in NPM once DNS is live.

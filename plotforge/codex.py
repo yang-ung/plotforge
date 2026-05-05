@@ -12,6 +12,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from plotforge.ontology import StoryWorkspace
 
+FALLBACK_MODELS = ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gpt-5.2"]
+
 
 class CodexStatus(BaseModel):
     connected: bool
@@ -24,7 +26,7 @@ class CodexStatus(BaseModel):
     error: str | None = None
 
 
-class CodexSettingDraft(BaseModel):
+class GeneratedSetting(BaseModel):
     title: str
     premise: str
     world_rules: list[str] = Field(default_factory=list)
@@ -33,12 +35,16 @@ class CodexSettingDraft(BaseModel):
     plot_hooks: list[str] = Field(default_factory=list)
 
 
-class CodexSceneDraft(BaseModel):
+class GeneratedScene(BaseModel):
     title: str
     summary: str
     draft: str
     continuity_notes: list[str] = Field(default_factory=list)
     suggested_revealed_facts: list[str] = Field(default_factory=list)
+
+
+CodexSettingDraft = GeneratedSetting
+CodexSceneDraft = GeneratedScene
 
 
 class CodexGenerateRequest(BaseModel):
@@ -64,8 +70,8 @@ class CodexGenerationResult(BaseModel):
     mode: str
     model: str
     raw_text: str
-    setting: CodexSettingDraft | None = None
-    scene: CodexSceneDraft | None = None
+    setting: GeneratedSetting | None = None
+    scene: GeneratedScene | None = None
 
 
 class CodexService(Protocol):
@@ -76,15 +82,12 @@ class CodexService(Protocol):
 
 def extract_json_object(raw_text: str) -> dict[str, Any]:
     candidates: list[str] = []
-    fenced = re.findall(r"```json\s*(\{.*?\})\s*```", raw_text, flags=re.DOTALL | re.IGNORECASE)
-    candidates.extend(fenced)
-
+    candidates.extend(re.findall(r"```json\s*(\{.*?\})\s*```", raw_text, flags=re.DOTALL | re.IGNORECASE))
     if "{" in raw_text and "}" in raw_text:
         start = raw_text.find("{")
         end = raw_text.rfind("}")
         if start < end:
             candidates.append(raw_text[start : end + 1])
-
     for candidate in candidates:
         try:
             parsed = json.loads(candidate)
@@ -96,14 +99,15 @@ def extract_json_object(raw_text: str) -> dict[str, Any]:
 
 
 class PlotForgeCodexService:
-    def __init__(self) -> None:
-        self._runtime = None
+    def __init__(self, hermes_auth_available: bool | None = None) -> None:
+        self._runtime: dict[str, Any] | None = None
         self._models: list[str] | None = None
+        self._hermes_auth_available = hermes_auth_available
 
     def status(self) -> CodexStatus:
         try:
             runtime = self._get_runtime()
-            models = self._get_models(runtime["api_key"])
+            models = self._get_models(str(runtime.get("api_key", "")))
             return CodexStatus(
                 connected=True,
                 provider=str(runtime.get("provider", "openai-codex")),
@@ -118,47 +122,53 @@ class PlotForgeCodexService:
 
     def generate(self, request: CodexGenerateRequest, *, workspace: StoryWorkspace) -> CodexGenerationResult:
         runtime = self._get_runtime()
-        models = self._get_models(runtime["api_key"])
+        models = self._get_models(str(runtime.get("api_key", "")))
         model = self._resolve_model(request.model, models=models)
-        instructions = self._build_instructions(request.mode)
-        user_prompt = self._build_user_prompt(request, workspace)
         raw_text = self._request_text(
             base_url=str(runtime["base_url"]),
             api_key=str(runtime["api_key"]),
             model=model,
-            instructions=instructions,
-            user_prompt=user_prompt,
+            instructions=self._build_instructions(request.mode),
+            user_prompt=self._build_user_prompt(request, workspace),
         )
         payload = extract_json_object(raw_text)
-
         if request.mode == "setting":
             return CodexGenerationResult(
                 mode="setting",
                 model=model,
                 raw_text=raw_text,
-                setting=CodexSettingDraft.model_validate(payload),
+                setting=GeneratedSetting.model_validate(payload),
             )
         return CodexGenerationResult(
             mode="scene",
             model=model,
             raw_text=raw_text,
-            scene=CodexSceneDraft.model_validate(payload),
+            scene=GeneratedScene.model_validate(payload),
         )
 
     def _get_runtime(self) -> dict[str, Any]:
         if self._runtime is None:
-            self._runtime = resolve_hermes_codex_runtime_credentials()
+            self._runtime = resolve_hermes_codex_runtime_credentials(self._hermes_auth_available)
         return self._runtime
 
     def _get_models(self, access_token: str) -> list[str]:
         if self._models is not None:
             return self._models
+        if self._hermes_auth_available is False:
+            self._models = _fallback_models()
+            return self._models
         try:
             from hermes_cli.codex_models import get_codex_model_ids
         except Exception:
-            self._models = [os.environ.get("PLOTFORGE_CODEX_MODEL", "gpt-5.5")]
-            return self._models
-        self._models = get_codex_model_ids(access_token) or [os.environ.get("PLOTFORGE_CODEX_MODEL", "gpt-5.5")]
+            hermes_repo = Path(os.environ.get("HERMES_REPO_PATH", "~/.hermes/hermes-agent")).expanduser()
+            if str(hermes_repo) not in sys.path:
+                sys.path.insert(0, str(hermes_repo))
+            try:
+                from hermes_cli.codex_models import get_codex_model_ids
+            except Exception:
+                self._models = _fallback_models()
+                return self._models
+        self._models = get_codex_model_ids(access_token) or _fallback_models()
         return self._models
 
     def _resolve_model(self, requested_model: str | None, *, models: list[str]) -> str:
@@ -191,12 +201,9 @@ class PlotForgeCodexService:
             "store": False,
             "stream": True,
         }
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
         text_parts: list[str] = []
-        extra_headers = {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        }
-        with httpx.Client(base_url=base_url, headers=extra_headers, timeout=120) as client:
+        with httpx.Client(base_url=base_url, headers=headers, timeout=120) as client:
             with client.stream("POST", "/responses", json=payload) as response:
                 response.raise_for_status()
                 for line in response.iter_lines():
@@ -233,13 +240,10 @@ class PlotForgeCodexService:
         )
 
     def _build_user_prompt(self, request: CodexGenerateRequest, workspace: StoryWorkspace) -> str:
-        entity_lines = [
-            f"- {entity.id}: {entity.name} ({entity.entity_type}) / {entity.summary}"
-            for entity in workspace.entities.values()
-        ]
+        entity_lines = [f"- {e.id}: {e.name} ({e.entity_type}) / {e.summary}" for e in workspace.entities.values()]
         scene_lines = [
-            f"- {scene.id}: chapter {scene.chapter}, POV={scene.pov_character_id}, goal={scene.goal}, conflict={scene.conflict}"
-            for scene in workspace.scenes.values()
+            f"- {s.id}: chapter {s.chapter}, POV={s.pov_character_id}, goal={s.goal}, conflict={s.conflict}"
+            for s in workspace.scenes.values()
         ]
         project = workspace.project
         context = [
@@ -254,30 +258,68 @@ class PlotForgeCodexService:
             f"사용자 요청: {request.prompt}",
         ]
         if request.mode == "scene":
+            facts = [fact.fact for fact in workspace.knowledge_for(request.pov_character_id or "", chapter=request.chapter or 0)]
+            issues = workspace.all_scene_issues()
             context.extend(
                 [
                     f"생성 대상 chapter: {request.chapter}",
                     f"시점 인물 ID: {request.pov_character_id}",
-                    f"해당 인물 지식: {json.dumps([fact.fact for fact in workspace.knowledge_for(request.pov_character_id or '', chapter=request.chapter or 0)], ensure_ascii=False)}",
-                    f"해당 장 chapter 이전 검증 이슈 참고: {json.dumps(workspace.all_scene_issues(), ensure_ascii=False)}",
+                    f"해당 인물 지식: {json.dumps(facts, ensure_ascii=False)}",
+                    f"검증 이슈 참고: {json.dumps(issues, ensure_ascii=False)}",
                 ]
             )
         return "\n".join(context)
 
 
-def resolve_hermes_codex_runtime_credentials() -> dict[str, Any]:
-    try:
-        from hermes_cli.auth import resolve_codex_runtime_credentials
-    except Exception:
-        hermes_repo = Path(os.environ.get("HERMES_REPO_PATH", "~/.hermes/hermes-agent")).expanduser()
-        if str(hermes_repo) not in sys.path:
-            sys.path.insert(0, str(hermes_repo))
+def _fallback_models() -> list[str]:
+    env_model = os.environ.get("PLOTFORGE_CODEX_MODEL", "").strip()
+    if env_model:
+        return [env_model, *[m for m in FALLBACK_MODELS if m != env_model]]
+    return FALLBACK_MODELS.copy()
+
+
+def _load_runtime_from_auth_json() -> dict[str, Any]:
+    auth_path = Path(os.environ.get("PLOTFORGE_HERMES_AUTH_PATH", "~/.hermes/auth.json")).expanduser()
+    if not auth_path.exists():
+        raise RuntimeError(f"Hermes auth.json을 찾지 못했습니다: {auth_path}")
+    data = json.loads(auth_path.read_text(encoding="utf-8"))
+    providers = data.get("providers", {}) if isinstance(data, dict) else {}
+    provider_meta = providers.get("openai-codex", {}) if isinstance(providers, dict) else {}
+    credential_pool = data.get("credential_pool", {}) if isinstance(data, dict) else {}
+    pool = credential_pool.get("openai-codex", []) if isinstance(credential_pool, dict) else []
+    record = pool[0] if pool else {}
+    api_key = str(record.get("access_token", "") or "").strip()
+    base_url = str(record.get("base_url", "https://chatgpt.com/backend-api/codex") or "").strip()
+    if not api_key:
+        raise RuntimeError("Hermes auth.json에 openai-codex access_token이 없습니다.")
+    return {
+        "provider": "openai-codex",
+        "source": str(record.get("source", "auth-json-fallback")),
+        "api_key": api_key,
+        "base_url": base_url,
+        "auth_mode": provider_meta.get("auth_mode") or record.get("auth_type") or "chatgpt",
+    }
+
+
+def resolve_hermes_codex_runtime_credentials(hermes_auth_available: bool | None = None) -> dict[str, Any]:
+    should_try_hermes = hermes_auth_available is not False
+    if should_try_hermes:
         try:
             from hermes_cli.auth import resolve_codex_runtime_credentials
-        except Exception as exc:  # pragma: no cover - hard failure path
-            raise RuntimeError("Hermes Codex OAuth helper를 찾지 못했습니다. Hermes 로그인 상태를 확인하세요.") from exc
-    creds = resolve_codex_runtime_credentials(refresh_if_expiring=True)
-    api_key = str(creds.get("api_key", "") or "").strip()
-    if not api_key:
-        raise RuntimeError("Hermes Codex OAuth 토큰이 없습니다. Hermes에서 Codex 로그인을 다시 해주세요.")
-    return creds
+        except Exception:
+            hermes_repo = Path(os.environ.get("HERMES_REPO_PATH", "~/.hermes/hermes-agent")).expanduser()
+            if str(hermes_repo) not in sys.path:
+                sys.path.insert(0, str(hermes_repo))
+            try:
+                from hermes_cli.auth import resolve_codex_runtime_credentials
+            except Exception:
+                resolve_codex_runtime_credentials = None
+        if resolve_codex_runtime_credentials is not None:
+            creds = resolve_codex_runtime_credentials(refresh_if_expiring=True)
+            api_key = str(creds.get("api_key", "") or "").strip()
+            if api_key:
+                return creds
+    try:
+        return _load_runtime_from_auth_json()
+    except Exception as exc:
+        raise RuntimeError("Hermes Codex OAuth helper를 찾지 못했습니다. Hermes 로그인 상태를 확인하세요.") from exc

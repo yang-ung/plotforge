@@ -1,17 +1,19 @@
 from __future__ import annotations
 
+import json
+
 from fastapi.testclient import TestClient
 
 from plotforge.app import create_app
 from plotforge.codex import (
     CodexGenerateRequest,
     CodexGenerationResult,
-    CodexSceneDraft,
-    CodexSettingDraft,
     CodexStatus,
+    GeneratedScene,
+    GeneratedSetting,
+    PlotForgeCodexService,
     extract_json_object,
 )
-
 
 class StubCodexService:
     def status(self) -> CodexStatus:
@@ -31,7 +33,7 @@ class StubCodexService:
                 mode="setting",
                 model="gpt-test",
                 raw_text="설정 초안",
-                setting=CodexSettingDraft(
+                setting=GeneratedSetting(
                     title="잿빛 왕국",
                     premise="왕권 공백 이후 진실을 추적하는 궁정 미스터리",
                     world_rules=["왕실 문장은 피의 계약과 연결된다"],
@@ -44,7 +46,7 @@ class StubCodexService:
             mode="scene",
             model="gpt-test",
             raw_text="장면 초안",
-            scene=CodexSceneDraft(
+            scene=GeneratedScene(
                 title="북문에서의 추궁",
                 summary="아린이 북문에서 생존 증인을 압박한다.",
                 draft="비가 내리는 북문 아래에서 아린은 끝내 질문을 던졌다.",
@@ -137,3 +139,38 @@ def test_extract_json_object_reads_fenced_json_payload() -> None:
     parsed = extract_json_object(raw)
 
     assert parsed == {"title": "잿빛 왕국", "premise": "왕권 공백 이후의 미스터리"}
+
+
+def test_codex_status_can_fall_back_to_auth_json_without_hermes_module(tmp_path, monkeypatch) -> None:
+    auth_path = tmp_path / "auth.json"
+    auth_path.write_text(
+        json.dumps(
+            {
+                "providers": {
+                    "openai-codex": {
+                        "auth_mode": "chatgpt",
+                    }
+                },
+                "credential_pool": {
+                    "openai-codex": [
+                        {
+                            "source": "fixture-auth-json",
+                            "access_token": "test-token",
+                            "base_url": "https://chatgpt.com/backend-api/codex",
+                        }
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PLOTFORGE_HERMES_AUTH_PATH", str(auth_path))
+
+    service = PlotForgeCodexService(hermes_auth_available=False)
+    status = service.status()
+
+    assert status.connected is True
+    assert status.source == "fixture-auth-json"
+    assert status.base_url == "https://chatgpt.com/backend-api/codex"
+    assert status.auth_mode == "chatgpt"
+    assert status.available_models

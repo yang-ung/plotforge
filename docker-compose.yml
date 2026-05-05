@@ -7,6 +7,9 @@ services:
       - "127.0.0.1:${PORT:-8781}:8000"
     environment:
       PLOTFORGE_WORKSPACE_JSON: /app/plotforge/data/demo_workspace.json
+      PLOTFORGE_HERMES_AUTH_PATH: /root/.hermes/auth.json
+    volumes:
+      - /opt/plotforge-secrets/hermes:/root/.hermes:ro
     networks:
       - default
       - proxy

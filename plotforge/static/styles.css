@@ -125,6 +125,64 @@ button:disabled { opacity: 0.65; cursor: progress; }
 .verdict-pill.warn { background: rgba(251, 113, 133, 0.16); color: var(--danger); }
 .success-border { border-left: 4px solid var(--success); }
 
+.workspace-create-panel {
+  border-color: rgba(113,112,255,0.18);
+}
+.workspace-create-grid {
+  grid-template-columns: minmax(320px, 460px) 1fr;
+}
+.ghost-card {
+  color: var(--muted-2);
+  border-style: dashed;
+}
+.creation-flow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.creation-flow span {
+  border: 1px solid rgba(113,112,255,0.22);
+  border-radius: 12px;
+  background: rgba(113,112,255,0.09);
+  color: #dfe1ff;
+  padding: 8px 9px;
+  font-size: 12px;
+  text-align: center;
+}
+.workspace-blueprint {
+  display: grid;
+  gap: 14px;
+  background:
+    radial-gradient(circle at 8% 0%, rgba(113,112,255,0.16), transparent 32%),
+    var(--surface);
+}
+.blueprint-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.blueprint-meta span,
+.market-result-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(255,255,255,0.03);
+  padding: 10px 12px;
+}
+.market-result-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.market-result-card ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--muted-2);
+}
+.primary-button {
+  justify-self: start;
+  box-shadow: 0 0 28px rgba(113,112,255,0.20);
+}
+
 .graph-panel { overflow: hidden; }
 .graph-view { display: grid; gap: 16px; }
 .graph-controls { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 1fr); gap: 14px; padding: 14px; border: 1px solid var(--border); border-radius: 18px; background: rgba(255,255,255,0.025); }
@@ -343,7 +401,9 @@ pre { white-space: pre-wrap; word-break: break-word; }
   .episode-content { grid-template-columns: 1fr; }
   .episode-metrics { justify-content: flex-start; }
   .prose-block, .manuscript { font-size: 15px; line-height: 1.75; }
-  .market-workflow-grid { grid-template-columns: 1fr; }
+  .market-workflow-grid, .market-result-grid { grid-template-columns: 1fr; }
+  .workspace-create-grid, .creation-flow { grid-template-columns: 1fr; }
+  .primary-button { justify-self: stretch; }
   .workflow-head { align-items: flex-start; }
   .verdict-pill { margin-left: 0; }
 }

@@ -15,6 +15,8 @@ from plotforge.codex import (
     ScenePlan,
     SceneReview,
     MarketWritingWorkflowResult,
+    WorkspaceBlueprint,
+    WorkspaceDesignResult,
     SceneWorkflowResult,
     extract_json_object,
 )
@@ -94,6 +96,26 @@ class StubCodexService:
             raw_plan_text="planner raw",
             raw_draft_text="writer raw",
             raw_review_text="critic raw",
+        )
+
+    def generate_workspace_design(self, request):
+        return WorkspaceDesignResult(
+            model="gpt-test",
+            blueprint=WorkspaceBlueprint(
+                title="안개 항구의 계약자들",
+                premise="안개가 기억을 거래하는 항구 도시에서 실종된 계약서를 추적한다.",
+                genre="어반 판타지 미스터리",
+                focus="계약·기억·관계 변화 검증",
+                characters=["서윤: 기억 감정사", "도겸: 항구 경비대장"],
+                factions=["등대 조합", "밀수 계약단"],
+                places=["안개 항구", "침묵의 등대"],
+                core_relations=["서윤은 도겸을 불신하지만 사건 해결을 위해 협력한다."],
+                initial_knowledge=["실종된 계약서는 살아 있는 기억을 담고 있다."],
+                opening_scenes=["서윤이 빈 계약서에서 낯선 목소리를 듣는다."],
+                plot_hooks=["등대 불빛이 꺼질 때마다 누군가의 기억이 사라진다."],
+            ),
+            sequence=["장르/독자 약속", "세계 규칙", "인물·세력·장소", "초기 온톨로지", "오프닝 후킹"],
+            raw_text="workspace design raw",
         )
 
     def generate_market_writing_workflow(self, request, *, workspace):
@@ -330,3 +352,59 @@ def test_codex_status_can_fall_back_to_auth_json_without_hermes_module(tmp_path,
     assert status.base_url == "https://chatgpt.com/backend-api/codex"
     assert status.auth_mode == "chatgpt"
     assert status.available_models
+
+
+def test_ai_workspace_design_endpoint_returns_blueprint_sequence() -> None:
+    app = create_app(codex_service=StubCodexService())
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/ai/workspaces/design",
+        json={
+            "prompt": "기억을 거래하는 항구 도시 어반 판타지 세계관을 만들어줘.",
+            "model": "gpt-test",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["model"] == "gpt-test"
+    assert payload["sequence"] == ["장르/독자 약속", "세계 규칙", "인물·세력·장소", "초기 온톨로지", "오프닝 후킹"]
+    assert payload["blueprint"]["title"] == "안개 항구의 계약자들"
+    assert payload["blueprint"]["characters"]
+    assert payload["blueprint"]["core_relations"]
+
+
+def test_create_workspace_from_blueprint_makes_selectable_workspace() -> None:
+    app = create_app(codex_service=StubCodexService())
+    client = TestClient(app)
+
+    create_response = client.post(
+        "/api/workspaces",
+        json={
+            "name": "안개 항구의 계약자들",
+            "premise": "안개가 기억을 거래하는 항구 도시에서 실종된 계약서를 추적한다.",
+            "genre": "어반 판타지 미스터리",
+            "focus": "계약·기억·관계 변화 검증",
+            "characters": ["서윤: 기억 감정사", "도겸: 항구 경비대장"],
+            "factions": ["등대 조합"],
+            "places": ["안개 항구"],
+            "core_relations": ["서윤은 도겸을 불신하지만 사건 해결을 위해 협력한다."],
+            "initial_knowledge": ["실종된 계약서는 살아 있는 기억을 담고 있다."],
+            "opening_scenes": ["서윤이 빈 계약서에서 낯선 목소리를 듣는다."],
+            "plot_hooks": ["등대 불빛이 꺼질 때마다 누군가의 기억이 사라진다."],
+        },
+    )
+
+    assert create_response.status_code == 200
+    created = create_response.json()
+    workspace_id = created["id"]
+    assert created["project"]["name"] == "안개 항구의 계약자들"
+    assert created["entities"]
+    assert created["graph"]["nodes"]
+    assert created["writings"][0]["title"].startswith("1화")
+
+    index = client.get("/api/workspaces").json()
+    assert any(item["id"] == workspace_id and item["name"] == "안개 항구의 계약자들" for item in index["workspaces"])
+    detail = client.get(f"/api/workspaces/{workspace_id}").json()
+    assert detail["project"]["premise"].startswith("안개가 기억을 거래")

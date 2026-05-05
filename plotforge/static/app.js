@@ -519,10 +519,13 @@ function populateModelOptions(status) {
   const generateSelect = document.getElementById('model');
   const workflowSelect = document.getElementById('workflow-model');
   const marketWorkflowSelect = document.getElementById('market-workflow-model');
+  const workspaceDesignSelect = document.getElementById('workspace-design-model');
   generateSelect.innerHTML = markup;
   workflowSelect.innerHTML = markup;
   marketWorkflowSelect.innerHTML = markup;
+  if (workspaceDesignSelect) workspaceDesignSelect.innerHTML = markup;
   if (status.default_model) generateSelect.value = status.default_model;
+  if (status.default_model && workspaceDesignSelect) workspaceDesignSelect.value = status.default_model;
   const workflowDefault = models.includes('gpt-5.4-mini') ? 'gpt-5.4-mini' : (status.default_model || models[0]);
   workflowSelect.value = workflowDefault;
   marketWorkflowSelect.value = workflowDefault;
@@ -690,6 +693,96 @@ function escapeHtml(value) {
     .replaceAll('>', '&gt;');
 }
 
+function renderWorkspaceDesignResult(payload) {
+  const resultNode = document.getElementById('workspace-design-result');
+  const blueprint = payload.blueprint;
+  document.getElementById('workspace-design-meta').textContent = `설계 시퀀스: ${payload.sequence.join(' → ')} · 사용 모델: ${payload.model}`;
+  resultNode.innerHTML = `
+    <div class="sequence-strip">${payload.sequence.map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
+    <div class="workspace-blueprint card">
+      <div class="workflow-head"><span class="badge">AI 세계관 설계</span><strong>${escapeHtml(blueprint.title)}</strong></div>
+      <p>${escapeHtml(blueprint.premise)}</p>
+      <div class="blueprint-meta">
+        <span>장르 · ${escapeHtml(blueprint.genre)}</span>
+        <span>검증 축 · ${escapeHtml(blueprint.focus)}</span>
+      </div>
+      <div class="market-result-grid">
+        <div class="market-result-card"><strong>인물</strong><ul>${blueprint.characters.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="market-result-card"><strong>세력</strong><ul>${blueprint.factions.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="market-result-card"><strong>장소</strong><ul>${blueprint.places.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="market-result-card"><strong>초기 온톨로지</strong><ul>${[...(blueprint.core_relations || []), ...(blueprint.initial_knowledge || [])].map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+      </div>
+      <div class="list-block"><strong>오프닝 후킹</strong><ul>${[...(blueprint.opening_scenes || []), ...(blueprint.plot_hooks || [])].map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+      <button id="workspace-apply-button" type="button" class="primary-button">설계안 적용</button>
+    </div>
+    <details class="card"><summary>원본 응답</summary><pre>${escapeHtml(payload.raw_text)}</pre></details>
+  `;
+  document.getElementById('workspace-apply-button').addEventListener('click', () => applyWorkspaceBlueprint(blueprint));
+}
+
+async function applyWorkspaceBlueprint(blueprint) {
+  const button = document.getElementById('workspace-apply-button');
+  const resultNode = document.getElementById('workspace-design-result');
+  button.disabled = true;
+  button.textContent = '워크스페이스 생성 중…';
+  try {
+    const payload = {
+      name: blueprint.title,
+      premise: blueprint.premise,
+      genre: blueprint.genre,
+      focus: blueprint.focus,
+      characters: blueprint.characters || [],
+      factions: blueprint.factions || [],
+      places: blueprint.places || [],
+      core_relations: blueprint.core_relations || [],
+      initial_knowledge: blueprint.initial_knowledge || [],
+      opening_scenes: blueprint.opening_scenes || [],
+      plot_hooks: blueprint.plot_hooks || [],
+    };
+    const response = await fetch('/api/workspaces', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const created = await response.json();
+    if (!response.ok) throw new Error(created.detail || JSON.stringify(created));
+    activeWorkspaceId = created.id;
+    selectedWritingId = created.writings?.[0]?.id || null;
+    await loadWorkspaceIndex();
+    document.getElementById('workspace-select').value = activeWorkspaceId;
+    await loadWorkspace(activeWorkspaceId);
+    markActiveWorkspace();
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card success-border"><strong>새 워크스페이스가 생성되었습니다.</strong><p>${escapeHtml(created.project.name)} 작업실로 바로 전환했습니다.</p></div>`);
+    document.getElementById('workspace-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">워크스페이스 생성 실패: ${escapeHtml(String(error))}</div>`);
+  } finally {
+    button.disabled = false;
+    button.textContent = '설계안 적용';
+  }
+}
+
+async function handleWorkspaceDesign(event) {
+  event.preventDefault();
+  const button = document.getElementById('workspace-design-button');
+  const resultNode = document.getElementById('workspace-design-result');
+  const payload = {
+    prompt: document.getElementById('workspace-design-prompt').value,
+    model: document.getElementById('workspace-design-model').value || undefined,
+  };
+  button.disabled = true;
+  button.textContent = '세계관 설계 중…';
+  document.getElementById('workspace-design-meta').textContent = '';
+  resultNode.innerHTML = '<div class="card">AI가 장르 약속, 세계 규칙, 인물·세력·장소, 초기 온톨로지를 나누어 설계 중입니다…</div>';
+  try {
+    const response = await fetch('/api/ai/workspaces/design', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    renderWorkspaceDesignResult(data);
+  } catch (error) {
+    resultNode.innerHTML = `<div class="card issue">세계관 설계 실패: ${escapeHtml(String(error))}</div>`;
+  } finally {
+    button.disabled = false;
+    button.textContent = 'AI 세계관 설계';
+  }
+}
+
 async function handleGenerate(event) {
   event.preventDefault();
   const button = document.getElementById('generate-button');
@@ -808,6 +901,7 @@ async function boot() {
   });
   document.getElementById('mode').addEventListener('change', toggleSceneFields);
   document.getElementById('generator-form').addEventListener('submit', handleGenerate);
+  document.getElementById('workspace-design-form').addEventListener('submit', handleWorkspaceDesign);
   document.getElementById('scene-workflow-form').addEventListener('submit', handleSceneWorkflow);
   document.getElementById('market-workflow-form').addEventListener('submit', handleMarketWorkflow);
   document.getElementById('analysis-form').addEventListener('submit', handleAnalysis);

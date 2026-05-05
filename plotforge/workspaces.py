@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -20,6 +21,20 @@ from plotforge.ontology import (
 )
 
 
+class CreateWorkspaceRequest(BaseModel):
+    name: str = Field(min_length=1)
+    premise: str = Field(min_length=1)
+    genre: str = Field(default="장르 미정")
+    focus: str = Field(default="온톨로지 기반 집필")
+    characters: list[str] = Field(default_factory=list)
+    factions: list[str] = Field(default_factory=list)
+    places: list[str] = Field(default_factory=list)
+    core_relations: list[str] = Field(default_factory=list)
+    initial_knowledge: list[str] = Field(default_factory=list)
+    opening_scenes: list[str] = Field(default_factory=list)
+    plot_hooks: list[str] = Field(default_factory=list)
+
+
 class WritingTextRequest(BaseModel):
     title: str = Field(min_length=1)
     body: str = Field(min_length=1)
@@ -32,6 +47,8 @@ class WorkspaceBundle:
     workspace: StoryWorkspace
     writings: list[dict[str, Any]]
 
+
+_CUSTOM_WORKSPACES: dict[str, WorkspaceBundle] = {}
 
 PREDICATE_KOREAN = {
     "member_of": "소속",
@@ -72,7 +89,7 @@ def build_workspace_registry() -> dict[str, WorkspaceBundle]:
         focus="관계·지식·장면 검증 기반 집필",
     )
     star = _build_star_archive_workspace()
-    return {
+    registry = {
         "royal-mystery": WorkspaceBundle(
             id="royal-mystery",
             workspace=royal,
@@ -134,6 +151,8 @@ def build_workspace_registry() -> dict[str, WorkspaceBundle]:
             ],
         ),
     }
+    registry.update(_CUSTOM_WORKSPACES)
+    return registry
 
 
 def list_workspaces() -> list[dict[str, Any]]:
@@ -169,6 +188,117 @@ def workspace_payload(workspace_id: str) -> dict[str, Any]:
         "graph": _graph_payload(workspace),
     }
 
+
+
+def create_workspace(request: CreateWorkspaceRequest) -> dict[str, Any]:
+    workspace_id = _unique_workspace_id(request.name)
+    workspace = _workspace_from_request(workspace_id, request)
+    writings = [
+        {
+            "id": f"episode_{workspace_id}_01",
+            "episode": 1,
+            "title": f"1화 · {_episode_title_from_request(request)}",
+            "scene_id": "scene_opening",
+            "chapter": 1,
+            "body": _opening_body_from_request(request),
+            "ontology_changes": [
+                {"change_type": "추가", "target_type": "세계관", "target_name": request.name, "description": "새 워크스페이스 생성 시 초기 설정으로 등록됩니다."},
+                {"change_type": "추가", "target_type": "후킹", "target_name": (request.plot_hooks or ["첫 사건의 의문"])[0], "description": "오프닝 회차에서 독자 약속으로 사용할 후보입니다."},
+            ],
+        }
+    ]
+    _CUSTOM_WORKSPACES[workspace_id] = WorkspaceBundle(id=workspace_id, workspace=workspace, writings=writings)
+    return workspace_payload(workspace_id)
+
+
+def _workspace_from_request(workspace_id: str, request: CreateWorkspaceRequest) -> StoryWorkspace:
+    characters = [_character_from_text(index, text) for index, text in enumerate(request.characters[:4], start=1)]
+    if not characters:
+        characters = [Character(id="char_protagonist", name="주인공", summary="새 세계관의 중심 인물", desires=["첫 사건의 진실 확인"])]
+    factions = [_faction_from_text(index, text) for index, text in enumerate(request.factions[:3], start=1)]
+    places = [_place_from_text(index, text) for index, text in enumerate(request.places[:3], start=1)]
+    if not places:
+        places = [Place(id="place_opening", name="첫 무대", summary="첫 장면이 시작되는 장소", region="미정")]
+    entities = [*characters, *factions, *places]
+    relations: list[Relation] = []
+    if len(characters) >= 2:
+        relations.append(Relation(id="rel_core_01", subject_id=characters[0].id, predicate="distrusts", object_id=characters[1].id, span=TimelineSpan(start_chapter=1), visibility="private", intensity=0.6))
+    if factions:
+        relations.append(Relation(id="rel_affiliation_01", subject_id=characters[0].id, predicate="investigates", object_id=factions[0].id, span=TimelineSpan(start_chapter=1), visibility="public"))
+    knowledge = [
+        KnowledgeFact(id=f"know_initial_{index:02d}", knower_id=characters[0].id, fact=text, span=TimelineSpan(start_chapter=1), certainty=0.6, source="workspace_seed")
+        for index, text in enumerate((request.initial_knowledge or request.plot_hooks or [request.premise])[:4], start=1)
+    ]
+    scene = Scene(
+        id="scene_opening",
+        chapter=1,
+        pov_character_id=characters[0].id,
+        location_id=places[0].id,
+        participant_ids=[character.id for character in characters[:2]],
+        goal=(request.opening_scenes or ["첫 사건을 통해 세계관의 핵심 질문을 드러낸다."])[0],
+        conflict=(request.core_relations or request.plot_hooks or ["겉으로 드러난 질서와 숨은 진실이 충돌한다."])[0],
+        revealed_facts=[knowledge[0].fact] if knowledge else [],
+    )
+    return StoryWorkspace(
+        project=StoryProject(name=request.name, premise=request.premise, genre=request.genre, focus=request.focus),
+        entities=entities,
+        relations=relations,
+        knowledge_facts=knowledge,
+        events=[],
+        scenes=[scene],
+    )
+
+
+def _unique_workspace_id(name: str) -> str:
+    base = re.sub(r"[^a-z0-9가-힣]+", "-", name.lower()).strip("-") or "workspace"
+    base = base[:40].strip("-") or "workspace"
+    existing = set(build_workspace_registry()) | set(_CUSTOM_WORKSPACES)
+    if base not in existing:
+        return base
+    suffix = 2
+    while f"{base}-{suffix}" in existing:
+        suffix += 1
+    return f"{base}-{suffix}"
+
+
+def _split_name_summary(text: str) -> tuple[str, str]:
+    if ":" in text:
+        name, summary = text.split(":", 1)
+    elif "：" in text:
+        name, summary = text.split("：", 1)
+    else:
+        name, summary = text, text
+    return name.strip() or "미정", summary.strip() or text.strip()
+
+
+def _character_from_text(index: int, text: str) -> Character:
+    name, summary = _split_name_summary(text)
+    return Character(id=f"char_custom_{index:02d}", name=name, summary=summary, desires=["핵심 사건 해결" if index == 1 else "자기 목적 달성"])
+
+
+def _faction_from_text(index: int, text: str) -> Faction:
+    name, summary = _split_name_summary(text)
+    return Faction(id=f"faction_custom_{index:02d}", name=name, summary=summary, ideology=summary)
+
+
+def _place_from_text(index: int, text: str) -> Place:
+    name, summary = _split_name_summary(text)
+    return Place(id=f"place_custom_{index:02d}", name=name, summary=summary, region="초기 무대")
+
+
+def _episode_title_from_request(request: CreateWorkspaceRequest) -> str:
+    if request.opening_scenes:
+        return request.opening_scenes[0][:24]
+    if request.plot_hooks:
+        return request.plot_hooks[0][:24]
+    return "첫 균열"
+
+
+def _opening_body_from_request(request: CreateWorkspaceRequest) -> str:
+    character = _split_name_summary(request.characters[0])[0] if request.characters else "주인공"
+    place = _split_name_summary(request.places[0])[0] if request.places else "첫 무대"
+    hook = (request.plot_hooks or request.initial_knowledge or [request.premise])[0]
+    return f"{character}은(는) {place}에서 이상한 단서를 발견했다. {hook} 이 사실은 아직 모두에게 공개되지 않았지만, 첫 사건은 이미 세계의 규칙을 흔들기 시작했다."
 
 def analyze_text(workspace_id: str, request: WritingTextRequest) -> dict[str, Any]:
     registry = build_workspace_registry()

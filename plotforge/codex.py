@@ -90,6 +90,32 @@ CodexSettingDraft = GeneratedSetting
 CodexSceneDraft = GeneratedScene
 
 
+
+class WorkspaceBlueprint(BaseModel):
+    title: str
+    premise: str
+    genre: str
+    focus: str
+    characters: list[str] = Field(default_factory=list)
+    factions: list[str] = Field(default_factory=list)
+    places: list[str] = Field(default_factory=list)
+    core_relations: list[str] = Field(default_factory=list)
+    initial_knowledge: list[str] = Field(default_factory=list)
+    opening_scenes: list[str] = Field(default_factory=list)
+    plot_hooks: list[str] = Field(default_factory=list)
+
+
+class WorkspaceDesignRequest(BaseModel):
+    prompt: str = Field(min_length=1)
+    model: str | None = None
+
+
+class WorkspaceDesignResult(BaseModel):
+    model: str
+    blueprint: WorkspaceBlueprint
+    sequence: list[str] = Field(default_factory=list)
+    raw_text: str
+
 class CodexGenerateRequest(BaseModel):
     mode: str
     prompt: str = Field(min_length=1)
@@ -152,6 +178,8 @@ class CodexService(Protocol):
     def status(self) -> CodexStatus: ...
 
     def generate(self, request: CodexGenerateRequest, *, workspace: StoryWorkspace) -> CodexGenerationResult: ...
+
+    def generate_workspace_design(self, request: WorkspaceDesignRequest) -> WorkspaceDesignResult: ...
 
     def generate_scene_workflow(
         self, request: SceneWorkflowRequest, *, workspace: StoryWorkspace
@@ -226,6 +254,26 @@ class PlotForgeCodexService:
             model=model,
             raw_text=raw_text,
             scene=GeneratedScene.model_validate(payload),
+        )
+
+
+    def generate_workspace_design(self, request: WorkspaceDesignRequest) -> WorkspaceDesignResult:
+        runtime = self._get_runtime()
+        models = self._get_models(str(runtime.get("api_key", "")))
+        model = self._resolve_model(request.model, models=models)
+        raw_text = self._request_text(
+            base_url=str(runtime["base_url"]),
+            api_key=str(runtime["api_key"]),
+            model=model,
+            instructions=self._build_instructions("workspace_design"),
+            user_prompt=self._build_workspace_design_prompt(request),
+        )
+        blueprint = WorkspaceBlueprint.model_validate(extract_json_object(raw_text))
+        return WorkspaceDesignResult(
+            model=model,
+            blueprint=blueprint,
+            sequence=["장르/독자 약속", "세계 규칙", "인물·세력·장소", "초기 온톨로지", "오프닝 후킹"],
+            raw_text=raw_text,
         )
 
     def generate_scene_workflow(self, request: SceneWorkflowRequest, *, workspace: StoryWorkspace) -> SceneWorkflowResult:
@@ -431,6 +479,13 @@ class PlotForgeCodexService:
             "You are PlotForge's Korean fiction-development copilot. "
             "Always answer in Korean. Return exactly one JSON object and nothing else."
         )
+        if mode == "workspace_design":
+            return (
+                f"{base} You are the Workspace Architect agent. Design a new Korean fiction ontology workspace from a short brief. "
+                "Separate market/reader promise, world rules, entities, initial relations, knowledge, opening scenes, and hooks. "
+                "Keep it compact enough to become a first workspace immediately. "
+                '{"title": str, "premise": str, "genre": str, "focus": str, "characters": [str], "factions": [str], "places": [str], "core_relations": [str], "initial_knowledge": [str], "opening_scenes": [str], "plot_hooks": [str]}.'
+            )
         if mode == "setting":
             return (
                 f"{base} Build rich but concise setting material for a novel ontology workspace. "
@@ -481,6 +536,17 @@ class PlotForgeCodexService:
                 '{"revision_direction": str, "ontology_changes": [{"kind": str, "target": str, "detail": str}], "line_edits": [str], "validation_issues": [object]}.'
             )
         raise ValueError(f"Unsupported mode: {mode}")
+
+
+    def _build_workspace_design_prompt(self, request: WorkspaceDesignRequest) -> str:
+        return "\n".join(
+            [
+                f"사용자 세계관/작품 브리프: {request.prompt}",
+                "목표: 새 PlotForge 워크스페이스를 바로 만들 수 있는 설계안을 작성한다.",
+                "반드시 한국어로, 인물/세력/장소/핵심 관계/초기 지식/오프닝 장면/후킹을 분리한다.",
+                "작품 내부 사실과 독자/시장 약속을 혼동하지 말고, focus에는 검증할 온톨로지 축을 적는다.",
+            ]
+        )
 
     def _build_user_prompt(self, request: CodexGenerateRequest, workspace: StoryWorkspace) -> str:
         entity_lines = [f"- {e.id}: {e.name} ({e.entity_type}) / {e.summary}" for e in workspace.entities.values()]

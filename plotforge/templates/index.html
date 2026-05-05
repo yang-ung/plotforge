@@ -26,6 +26,7 @@
 
     <nav class="mobile-quick-nav" aria-label="모바일 빠른 이동">
       <a href="#workspace-section">작품</a>
+      <a href="#workspace-create-section">새 작품</a>
       <a href="#market-workflow-section">시장조사</a>
       <a href="#graph-section">그래프</a>
       <a href="#writings-section">회차</a>
@@ -45,6 +46,41 @@
           </label>
         </div>
         <div id="workspace-list" class="workspace-list"></div>
+      </section>
+
+      <section id="workspace-create-section" class="panel ai-panel workspace-create-panel">
+        <div class="section-head">
+          <div>
+            <h2>새 워크스페이스 만들기</h2>
+            <p class="muted">짧은 아이디어를 AI 세계관 설계로 확장한 뒤, 설계안 적용 버튼으로 바로 새 작품 작업실을 만듭니다.</p>
+          </div>
+          <div class="status-pill">장르/독자 약속 → 세계 규칙 → 인물·세력·장소 → 초기 온톨로지 → 오프닝 후킹</div>
+        </div>
+        <div class="generator-grid workspace-create-grid">
+          <form id="workspace-design-form" class="generator-form">
+            <div class="creation-flow" aria-label="워크스페이스 생성 흐름">
+              <span>1 아이디어 입력</span>
+              <span>2 AI 설계</span>
+              <span>3 설계안 검토</span>
+              <span>4 적용</span>
+            </div>
+            <label>
+              AI 세계관 설계 브리프
+              <textarea id="workspace-design-prompt" rows="7" placeholder="예: 기억을 거래하는 항구 도시에서 실종된 계약서를 추적하는 어반 판타지 미스터리"></textarea>
+            </label>
+            <label>
+              모델
+              <select id="workspace-design-model"></select>
+            </label>
+            <button id="workspace-design-button" type="submit">AI 세계관 설계</button>
+          </form>
+          <div>
+            <div id="workspace-design-meta" class="muted"></div>
+            <div id="workspace-design-result" class="stack">
+              <div class="card ghost-card">아이디어를 입력하면 새 워크스페이스의 제목, 전제, 인물, 세력, 장소, 초기 지식, 오프닝 후킹이 카드로 정리됩니다.</div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="panel">

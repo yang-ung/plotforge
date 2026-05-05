@@ -16,12 +16,15 @@ from plotforge.codex import (
     MarketWritingWorkflowRequest,
     PlotForgeCodexService,
     SceneWorkflowRequest,
+    WorkspaceDesignRequest,
 )
 from plotforge.ontology import StoryWorkspace, build_demo_workspace
 from plotforge.workspaces import (
+    CreateWorkspaceRequest,
     WritingTextRequest,
     analyze_text,
     build_workspace_registry,
+    create_workspace,
     list_workspaces,
     workspace_payload as registry_workspace_payload,
 )
@@ -86,6 +89,10 @@ def create_app(
     def workspaces_index() -> dict:
         return {"workspaces": list_workspaces()}
 
+    @app.post("/api/workspaces")
+    def create_workspace_route(request: CreateWorkspaceRequest) -> dict:
+        return create_workspace(request)
+
     @app.get("/api/workspaces/{workspace_id}")
     def workspace_detail(workspace_id: str) -> dict:
         try:
@@ -121,6 +128,11 @@ def create_app(
     def codex_generate(request: CodexGenerateRequest) -> dict:
         workspace = current_workspace()
         result = service.generate(request, workspace=workspace)
+        return result.model_dump()
+
+    @app.post("/api/ai/workspaces/design")
+    def ai_workspace_design(request: WorkspaceDesignRequest) -> dict:
+        result = service.generate_workspace_design(request)
         return result.model_dump()
 
     @app.post("/api/ai/workflows/scene")

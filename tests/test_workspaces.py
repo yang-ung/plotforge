@@ -88,6 +88,10 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "유효 구간" in combined
     assert "변화 분석" in combined
     assert "시장 조사 기반 집필 시퀀스" in combined
+    assert "새 워크스페이스 만들기" in combined
+    assert "AI 세계관 설계" in combined
+    assert "설계안 적용" in combined
+    assert "장르/독자 약속 → 세계 규칙 → 인물·세력·장소 → 초기 온톨로지 → 오프닝 후킹" in combined
     assert "시장 조사 → 집필 전략 → 온톨로지 기반 집필 → 편집/업데이트" in combined
     assert 'id="entities"' not in html
     assert 'id="relations"' not in html
@@ -126,6 +130,7 @@ def test_mobile_ui_has_sticky_quick_navigation_and_touch_safe_layout() -> None:
     assert 'class="mobile-quick-nav"' in html
     assert 'href="#graph-section"' in html
     assert 'href="#writings-section"' in html
+    assert 'href="#workspace-create-section"' in html
     assert 'href="#market-workflow-section"' in html
     assert '@media (max-width: 640px)' in styles
     assert 'position: sticky' in styles

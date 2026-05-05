@@ -1,6 +1,10 @@
+let workspacePayload = null;
+let codexStatus = null;
+
 async function loadWorkspace() {
   const response = await fetch('/api/workspace');
   const payload = await response.json();
+  workspacePayload = payload;
 
   renderProject(payload.project);
   renderSummary(payload.summary);
@@ -8,6 +12,14 @@ async function loadWorkspace() {
   renderScenes(payload.scenes, payload.scene_validation_issues);
   renderIssues(payload.scene_validation_issues);
   renderRelations(payload.relations);
+  initializeSceneDefaults(payload);
+}
+
+async function loadCodexStatus() {
+  const response = await fetch('/api/ai/codex/status');
+  codexStatus = await response.json();
+  renderCodexStatus(codexStatus);
+  populateModelOptions(codexStatus);
 }
 
 function renderProject(project) {
@@ -41,6 +53,7 @@ function renderEntities(entities) {
       ${entity.desires?.length ? `<p class="muted">Desire: ${entity.desires.join(', ')}</p>` : ''}
       ${entity.ideology ? `<p class="muted">Ideology: ${entity.ideology}</p>` : ''}
       ${entity.region ? `<p class="muted">Region: ${entity.region}</p>` : ''}
+      <p class="muted">ID: ${entity.id}</p>
     </div>
   `).join('');
 }
@@ -57,6 +70,7 @@ function renderScenes(scenes, issues) {
       <h3>${scene.id}</h3>
       <p>${scene.goal}</p>
       <p class="muted">Conflict: ${scene.conflict}</p>
+      <p class="muted">POV: ${scene.pov_character_id}</p>
       <p class="muted">Participants: ${scene.participant_ids.join(', ')}</p>
       <p class="muted">Validation issues: ${sceneIssueMap.get(scene.id) || 0}</p>
     </div>
@@ -84,7 +98,136 @@ function renderRelations(relations) {
   `).join('');
 }
 
-loadWorkspace().catch((error) => {
+function renderCodexStatus(status) {
+  const node = document.getElementById('codex-status');
+  if (status.connected) {
+    node.className = 'status-pill ok';
+    node.textContent = `연결됨 · ${status.default_model ?? 'model unknown'}`;
+  } else {
+    node.className = 'status-pill error';
+    node.textContent = `연결 안 됨 · ${status.error ?? 'unknown error'}`;
+  }
+}
+
+function populateModelOptions(status) {
+  const select = document.getElementById('model');
+  const models = status.available_models?.length ? status.available_models : [status.default_model || 'gpt-5.5'];
+  select.innerHTML = models.map(model => `<option value="${model}">${model}</option>`).join('');
+  if (status.default_model) {
+    select.value = status.default_model;
+  }
+}
+
+function initializeSceneDefaults(payload) {
+  const scenes = payload.scenes || [];
+  if (!scenes.length) {
+    return;
+  }
+  const latestScene = [...scenes].sort((a, b) => b.chapter - a.chapter)[0];
+  document.getElementById('chapter').value = latestScene.chapter;
+  document.getElementById('pov_character_id').value = latestScene.pov_character_id;
+}
+
+function toggleSceneFields() {
+  const mode = document.getElementById('mode').value;
+  document.getElementById('scene-fields').classList.toggle('hidden', mode !== 'scene');
+}
+
+function renderGenerationResult(payload) {
+  const resultNode = document.getElementById('generator-result');
+  const metaNode = document.getElementById('generator-meta');
+  metaNode.textContent = `model: ${payload.model}`;
+
+  if (payload.mode === 'setting' && payload.setting) {
+    const item = payload.setting;
+    resultNode.innerHTML = `
+      <div class="card">
+        <span class="badge">설정 초안</span>
+        <h3>${item.title}</h3>
+        <p>${item.premise}</p>
+        <div class="list-block"><strong>세계 규칙</strong><ul>${item.world_rules.map(v => `<li>${v}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>세력</strong><ul>${item.factions.map(v => `<li>${v}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>장소</strong><ul>${item.places.map(v => `<li>${v}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>갈등 씨앗</strong><ul>${item.plot_hooks.map(v => `<li>${v}</li>`).join('')}</ul></div>
+      </div>
+      <details class="card"><summary>원본 JSON 응답</summary><pre>${escapeHtml(payload.raw_text)}</pre></details>
+    `;
+    return;
+  }
+
+  if (payload.mode === 'scene' && payload.scene) {
+    const item = payload.scene;
+    resultNode.innerHTML = `
+      <div class="card">
+        <span class="badge">장면 초안</span>
+        <h3>${item.title}</h3>
+        <p class="muted">${item.summary}</p>
+        <div class="prose-block">${escapeHtml(item.draft).replaceAll('\n', '<br />')}</div>
+        <div class="list-block"><strong>연속성 메모</strong><ul>${item.continuity_notes.map(v => `<li>${v}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>추천 revealed facts</strong><ul>${item.suggested_revealed_facts.map(v => `<li>${v}</li>`).join('')}</ul></div>
+      </div>
+      <details class="card"><summary>원본 JSON 응답</summary><pre>${escapeHtml(payload.raw_text)}</pre></details>
+    `;
+  }
+}
+
+function escapeHtml(value) {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+async function handleGenerate(event) {
+  event.preventDefault();
+  const button = document.getElementById('generate-button');
+  const resultNode = document.getElementById('generator-result');
+  const metaNode = document.getElementById('generator-meta');
+  const mode = document.getElementById('mode').value;
+  const payload = {
+    mode,
+    prompt: document.getElementById('prompt').value,
+    model: document.getElementById('model').value || undefined,
+  };
+
+  if (mode === 'scene') {
+    payload.chapter = Number(document.getElementById('chapter').value);
+    payload.pov_character_id = document.getElementById('pov_character_id').value;
+  }
+
+  button.disabled = true;
+  button.textContent = '생성 중…';
+  metaNode.textContent = '';
+  resultNode.innerHTML = '<div class="card">Codex가 초안을 생성하고 있습니다…</div>';
+
+  try {
+    const response = await fetch('/api/ai/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.detail || JSON.stringify(data));
+    }
+    renderGenerationResult(data);
+  } catch (error) {
+    console.error(error);
+    resultNode.innerHTML = `<div class="card issue">생성 실패: ${escapeHtml(String(error))}</div>`;
+  } finally {
+    button.disabled = false;
+    button.textContent = '초안 생성';
+  }
+}
+
+async function boot() {
+  await Promise.all([loadWorkspace(), loadCodexStatus()]);
+  document.getElementById('mode').addEventListener('change', toggleSceneFields);
+  document.getElementById('generator-form').addEventListener('submit', handleGenerate);
+  toggleSceneFields();
+}
+
+boot().catch((error) => {
   console.error(error);
   document.body.insertAdjacentHTML('beforeend', `<pre class="card">Failed to load workspace: ${error}</pre>`);
 });

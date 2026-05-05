@@ -10,18 +10,24 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from plotforge.codex import CodexGenerateRequest, CodexService, PlotForgeCodexService
 from plotforge.ontology import StoryWorkspace, build_demo_workspace
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_WORKSPACE_PATH = BASE_DIR / "data" / "demo_workspace.json"
 
 
-def create_app(*, workspace_json_path: str | Path | None = None) -> FastAPI:
+def create_app(
+    *,
+    workspace_json_path: str | Path | None = None,
+    codex_service: CodexService | None = None,
+) -> FastAPI:
     app = FastAPI(title="PlotForge", version="0.1.0")
     templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
     configured_path = Path(workspace_json_path) if workspace_json_path else _configured_workspace_path()
+    service = codex_service or PlotForgeCodexService()
 
     @lru_cache(maxsize=1)
     def load_workspace() -> StoryWorkspace:
@@ -66,8 +72,17 @@ def create_app(*, workspace_json_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="scene not found")
         return {"scene_id": scene_id, "issues": workspace.validate_scene(scene_id)}
 
-    return app
+    @app.get("/api/ai/codex/status")
+    def codex_status() -> dict:
+        return service.status().model_dump()
 
+    @app.post("/api/ai/generate")
+    def codex_generate(request: CodexGenerateRequest) -> dict:
+        workspace = load_workspace()
+        result = service.generate(request, workspace=workspace)
+        return result.model_dump()
+
+    return app
 
 
 def _configured_workspace_path() -> Path | None:
@@ -75,7 +90,6 @@ def _configured_workspace_path() -> Path | None:
     if not raw:
         return DEFAULT_WORKSPACE_PATH if DEFAULT_WORKSPACE_PATH.exists() else None
     return Path(raw)
-
 
 
 def _load_workspace(path: Path | None) -> StoryWorkspace:

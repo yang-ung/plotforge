@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -18,7 +18,7 @@
         <ul>
           <li>Tracks characters, factions, places, scenes, and knowledge over time</li>
           <li>Flags continuity errors before they leak into the manuscript</li>
-          <li>Provides a foundation for scene generation and authoring tools</li>
+          <li>Uses Codex OAuth to generate setting drafts and scene prose inside the workspace</li>
         </ul>
       </div>
     </header>
@@ -32,6 +32,50 @@
       <section class="panel">
         <h2>Workspace Summary</h2>
         <div id="summary" class="stats"></div>
+      </section>
+
+      <section class="panel ai-panel">
+        <div class="section-head">
+          <div>
+            <h2>Codex 집필/설정 생성</h2>
+            <p class="muted">Hermes에 로그인된 ChatGPT Codex OAuth 세션을 재사용해 설정과 장면 초안을 생성합니다.</p>
+          </div>
+          <div id="codex-status" class="status-pill">연결 확인 중…</div>
+        </div>
+        <div class="generator-grid">
+          <form id="generator-form" class="generator-form">
+            <label>
+              생성 유형
+              <select id="mode" name="mode">
+                <option value="setting">설정 생성</option>
+                <option value="scene">장면 집필</option>
+              </select>
+            </label>
+            <label>
+              모델
+              <select id="model" name="model"></select>
+            </label>
+            <label>
+              요청 프롬프트
+              <textarea id="prompt" name="prompt" rows="8" placeholder="예: 왕위 계승 전쟁과 혈통 비밀이 얽힌 판타지 왕국 설정을 설계해줘."></textarea>
+            </label>
+            <div id="scene-fields" class="scene-fields hidden">
+              <label>
+                chapter
+                <input id="chapter" name="chapter" type="number" min="0" placeholder="4" />
+              </label>
+              <label>
+                POV character id
+                <input id="pov_character_id" name="pov_character_id" type="text" placeholder="char_arin" />
+              </label>
+            </div>
+            <button id="generate-button" type="submit">초안 생성</button>
+          </form>
+          <div>
+            <div id="generator-meta" class="muted"></div>
+            <div id="generator-result" class="stack"></div>
+          </div>
+        </div>
       </section>
 
       <section class="panel two-column">

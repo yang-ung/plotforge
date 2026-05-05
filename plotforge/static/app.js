@@ -140,12 +140,14 @@ function renderGraph(graph) {
       </div>
     </div>
     <div class="graph-shell">
-      <div class="graph-canvas" aria-label="그래프 캔버스">
-        <svg class="graph-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          ${visibleEdges.map(edge => renderGraphLine(edge, nodeById, selectedId, selectedChapter)).join('')}
-        </svg>
-        ${visibleEdges.map(edge => renderGraphEdgeLabel(edge, nodeById, selectedId, selectedChapter)).join('')}
-        ${visibleNodes.map(node => renderGraphNode(node, selectedId, selectedChapter)).join('')}
+      <div class="graph-canvas-scroll">
+        <div class="graph-canvas" aria-label="그래프 캔버스">
+          <svg class="graph-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            ${visibleEdges.map(edge => renderGraphLine(edge, nodeById, selectedId, selectedChapter)).join('')}
+          </svg>
+          ${visibleEdges.map(edge => renderGraphEdgeLabel(edge, nodeById, selectedId, selectedChapter)).join('')}
+          ${visibleNodes.map(node => renderGraphNode(node, selectedId, selectedChapter)).join('')}
+        </div>
       </div>
       <aside id="graph-detail" class="graph-detail" aria-label="노드 상세">
         ${renderGraphDetail(selectedNode, selectedChapter, visibleEdges)}

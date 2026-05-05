@@ -115,3 +115,24 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     ]
     for fragment in forbidden_ui_fragments:
         assert fragment not in combined
+
+def test_mobile_ui_has_sticky_quick_navigation_and_touch_safe_layout() -> None:
+    client = TestClient(create_app())
+
+    html = client.get("/").text
+    script = client.get("/static/app.js").text
+    styles = client.get("/static/styles.css").text
+
+    assert 'class="mobile-quick-nav"' in html
+    assert 'href="#graph-section"' in html
+    assert 'href="#writings-section"' in html
+    assert 'href="#market-workflow-section"' in html
+    assert '@media (max-width: 640px)' in styles
+    assert 'position: sticky' in styles
+    assert 'top: 0' in styles
+    assert 'scroll-snap-type: x proximity' in styles
+    assert 'min-height: 44px' in styles
+    assert 'safe-area-inset-bottom' in styles
+    assert 'overflow-x: auto' in styles
+    assert 'graph-canvas-scroll' in script
+    assert 'min-width: 680px' in styles

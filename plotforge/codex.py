@@ -116,6 +116,30 @@ class WorkspaceDesignResult(BaseModel):
     sequence: list[str] = Field(default_factory=list)
     raw_text: str
 
+
+class ConversationTurn(BaseModel):
+    role: str
+    content: str
+
+
+class WorkspaceChatRequest(BaseModel):
+    workspace_id: str = Field(default="royal-mystery", min_length=1)
+    prompt: str = Field(min_length=1)
+    model: str | None = None
+    artifact_type: str | None = None
+    artifact_payload: dict[str, Any] | None = None
+    conversation_history: list[ConversationTurn] = Field(default_factory=list)
+
+
+class WorkspaceChatResult(BaseModel):
+    workspace_id: str
+    model: str
+    answer: str
+    follow_up_questions: list[str] = Field(default_factory=list)
+    proposed_additions: list[dict[str, str]] = Field(default_factory=list)
+    context_summary: str
+    raw_text: str
+
 class CodexGenerateRequest(BaseModel):
     mode: str
     prompt: str = Field(min_length=1)
@@ -180,6 +204,8 @@ class CodexService(Protocol):
     def generate(self, request: CodexGenerateRequest, *, workspace: StoryWorkspace) -> CodexGenerationResult: ...
 
     def generate_workspace_design(self, request: WorkspaceDesignRequest) -> WorkspaceDesignResult: ...
+
+    def chat_about_workspace(self, request: WorkspaceChatRequest, *, workspace: StoryWorkspace) -> WorkspaceChatResult: ...
 
     def generate_scene_workflow(
         self, request: SceneWorkflowRequest, *, workspace: StoryWorkspace
@@ -275,6 +301,22 @@ class PlotForgeCodexService:
             sequence=["장르/독자 약속", "세계 규칙", "인물·세력·장소", "초기 온톨로지", "오프닝 후킹"],
             raw_text=raw_text,
         )
+
+    def chat_about_workspace(self, request: WorkspaceChatRequest, *, workspace: StoryWorkspace) -> WorkspaceChatResult:
+        runtime = self._get_runtime()
+        models = self._get_models(str(runtime.get("api_key", "")))
+        model = self._resolve_workflow_model(request.model, models=models)
+        raw_text = self._request_text(
+            base_url=str(runtime["base_url"]),
+            api_key=str(runtime["api_key"]),
+            model=model,
+            instructions=self._build_instructions("workspace_chat"),
+            user_prompt=self._build_workspace_chat_prompt(request, workspace),
+        )
+        payload = extract_json_object(raw_text)
+        payload.setdefault("workspace_id", request.workspace_id)
+        payload.setdefault("model", model)
+        return WorkspaceChatResult.model_validate({**payload, "workspace_id": request.workspace_id, "model": model, "raw_text": raw_text})
 
     def generate_scene_workflow(self, request: SceneWorkflowRequest, *, workspace: StoryWorkspace) -> SceneWorkflowResult:
         scene = workspace.scenes[request.scene_id]
@@ -486,6 +528,13 @@ class PlotForgeCodexService:
                 "Keep it compact enough to become a first workspace immediately. "
                 '{"title": str, "premise": str, "genre": str, "focus": str, "characters": [str], "factions": [str], "places": [str], "core_relations": [str], "initial_knowledge": [str], "opening_scenes": [str], "plot_hooks": [str]}.'
             )
+        if mode == "workspace_chat":
+            return (
+                f"{base} You are a conversational worldbuilding partner for an existing PlotForge workspace. "
+                "Answer questions and improvement requests using the existing workspace plus the provided previous AI artifact/history. "
+                "Do not regenerate the whole workspace unless explicitly asked. Keep proposed changes as reviewable additions, not applied mutations. "
+                '{"answer": str, "follow_up_questions": [str], "proposed_additions": [{"kind": str, "target": str, "detail": str}], "context_summary": str}.'
+            )
         if mode == "setting":
             return (
                 f"{base} Build rich but concise setting material for a novel ontology workspace. "
@@ -545,6 +594,21 @@ class PlotForgeCodexService:
                 "목표: 새 PlotForge 워크스페이스를 바로 만들 수 있는 설계안을 작성한다.",
                 "반드시 한국어로, 인물/세력/장소/핵심 관계/초기 지식/오프닝 장면/후킹을 분리한다.",
                 "작품 내부 사실과 독자/시장 약속을 혼동하지 말고, focus에는 검증할 온톨로지 축을 적는다.",
+            ]
+        )
+
+    def _build_workspace_chat_prompt(self, request: WorkspaceChatRequest, workspace: StoryWorkspace) -> str:
+        history = [turn.model_dump() for turn in request.conversation_history[-8:]]
+        artifact_payload = request.artifact_payload or {}
+        return "\n".join(
+            [
+                self._workspace_overview(workspace),
+                f"워크스페이스 ID: {request.workspace_id}",
+                f"이전 AI 생성 결과 유형: {request.artifact_type or 'current_workspace'}",
+                f"이전 AI 생성 결과/참조 아티팩트: {json.dumps(artifact_payload, ensure_ascii=False)}",
+                f"최근 대화: {json.dumps(history, ensure_ascii=False)}",
+                f"사용자 질문/피드백: {request.prompt}",
+                "목표: 새로 처음부터 생성하지 말고, 위 컨텐츠를 기준으로 질문에 답하거나 추가/수정 후보만 제안한다.",
             ]
         )
 

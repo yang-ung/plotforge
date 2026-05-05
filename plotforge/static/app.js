@@ -4,6 +4,8 @@ let codexStatus = null;
 let activeWorkspaceId = 'royal-mystery';
 let graphViewState = { chapter: null, filters: new Set(['character', 'faction', 'place', 'knowledge', 'source']) };
 let selectedWritingId = null;
+let lastAiArtifact = null;
+let workspaceChatHistory = [];
 
 const SUMMARY_LABELS = {
   entity_count: '엔티티 수',
@@ -520,12 +522,15 @@ function populateModelOptions(status) {
   const workflowSelect = document.getElementById('workflow-model');
   const marketWorkflowSelect = document.getElementById('market-workflow-model');
   const workspaceDesignSelect = document.getElementById('workspace-design-model');
+  const workspaceChatSelect = document.getElementById('workspace-chat-model');
   generateSelect.innerHTML = markup;
   workflowSelect.innerHTML = markup;
   marketWorkflowSelect.innerHTML = markup;
   if (workspaceDesignSelect) workspaceDesignSelect.innerHTML = markup;
+  if (workspaceChatSelect) workspaceChatSelect.innerHTML = markup;
   if (status.default_model) generateSelect.value = status.default_model;
   if (status.default_model && workspaceDesignSelect) workspaceDesignSelect.value = status.default_model;
+  if (status.default_model && workspaceChatSelect) workspaceChatSelect.value = status.default_model;
   const workflowDefault = models.includes('gpt-5.4-mini') ? 'gpt-5.4-mini' : (status.default_model || models[0]);
   workflowSelect.value = workflowDefault;
   marketWorkflowSelect.value = workflowDefault;
@@ -563,6 +568,7 @@ function renderGenerationResult(payload) {
   document.getElementById('generator-meta').textContent = `사용 모델: ${payload.model}`;
 
   if (payload.mode === 'setting' && payload.setting) {
+    lastAiArtifact = { type: 'setting_draft', payload: payload.setting };
     const item = payload.setting;
     resultNode.innerHTML = `
       <div class="card">
@@ -580,6 +586,7 @@ function renderGenerationResult(payload) {
   }
 
   if (payload.mode === 'scene' && payload.scene) {
+    lastAiArtifact = { type: 'scene_draft', payload: payload.scene };
     const item = payload.scene;
     resultNode.innerHTML = `
       <div class="card">
@@ -596,6 +603,7 @@ function renderGenerationResult(payload) {
 }
 
 function renderWorkflowResult(payload) {
+  lastAiArtifact = { type: 'scene_workflow', payload };
   const resultNode = document.getElementById('workflow-result');
   document.getElementById('workflow-meta').textContent = `장면: ${sceneDisplayName(payload.scene_id)} · 사용 모델: ${payload.model}`;
 
@@ -635,6 +643,7 @@ function renderWorkflowResult(payload) {
 
 
 function renderMarketWorkflowResult(payload) {
+  lastAiArtifact = { type: 'market_writing_workflow', payload };
   const resultNode = document.getElementById('market-workflow-result');
   const episodeLabel = document.getElementById('market-episode-id')?.selectedOptions?.[0]?.textContent || payload.workspace_id;
   document.getElementById('market-workflow-meta').textContent = `${episodeLabel} · 사용 모델: ${payload.model}`;
@@ -694,6 +703,7 @@ function escapeHtml(value) {
 }
 
 function renderWorkspaceDesignResult(payload) {
+  lastAiArtifact = { type: 'workspace_blueprint', payload: payload.blueprint };
   const resultNode = document.getElementById('workspace-design-result');
   const blueprint = payload.blueprint;
   document.getElementById('workspace-design-meta').textContent = `설계 시퀀스: ${payload.sequence.join(' → ')} · 사용 모델: ${payload.model}`;
@@ -748,6 +758,7 @@ async function applyWorkspaceBlueprint(blueprint) {
     document.getElementById('workspace-select').value = activeWorkspaceId;
     await loadWorkspace(activeWorkspaceId);
     markActiveWorkspace();
+    lastAiArtifact = { type: 'created_workspace', payload: created };
     resultNode.insertAdjacentHTML('afterbegin', `<div class="card success-border"><strong>새 워크스페이스가 생성되었습니다.</strong><p>${escapeHtml(created.project.name)} 작업실로 바로 전환했습니다.</p></div>`);
     document.getElementById('workspace-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
@@ -755,6 +766,55 @@ async function applyWorkspaceBlueprint(blueprint) {
   } finally {
     button.disabled = false;
     button.textContent = '설계안 적용';
+  }
+}
+
+
+function renderWorkspaceChatResult(payload, userPrompt) {
+  const resultNode = document.getElementById('workspace-chat-result');
+  workspaceChatHistory.push({ role: 'user', content: userPrompt });
+  workspaceChatHistory.push({ role: 'assistant', content: payload.answer });
+  document.getElementById('workspace-chat-meta').textContent = `참조: ${escapeHtml(payload.context_summary)} · 사용 모델: ${payload.model}`;
+  resultNode.insertAdjacentHTML('afterbegin', `
+    <div class="chat-message user-message"><strong>사용자</strong><p>${escapeHtml(userPrompt)}</p></div>
+    <div class="chat-message assistant-message">
+      <strong>AI 피드백</strong>
+      <p>${escapeHtml(payload.answer)}</p>
+      <div class="list-block"><strong>추가 후보</strong>${payload.proposed_additions?.length ? `<ul>${payload.proposed_additions.map(item => `<li>${escapeHtml(item.kind)} · ${escapeHtml(item.target)} — ${escapeHtml(item.detail)}</li>`).join('')}</ul>` : '<p class="muted">추가 후보 없음</p>'}</div>
+      <div class="list-block"><strong>다음 질문</strong>${payload.follow_up_questions?.length ? `<ul>${payload.follow_up_questions.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul>` : '<p class="muted">제안 질문 없음</p>'}</div>
+    </div>
+  `);
+  lastAiArtifact = { type: 'workspace_chat', payload };
+}
+
+async function handleWorkspaceChat(event) {
+  event.preventDefault();
+  const button = document.getElementById('workspace-chat-button');
+  const prompt = document.getElementById('workspace-chat-prompt').value;
+  const resultNode = document.getElementById('workspace-chat-result');
+  const artifact = lastAiArtifact || { type: 'current_workspace', payload: workspacePayload };
+  const payload = {
+    workspace_id: activeWorkspaceId,
+    prompt,
+    model: document.getElementById('workspace-chat-model').value || undefined,
+    artifact_type: artifact.type,
+    artifact_payload: artifact.payload,
+    conversation_history: workspaceChatHistory.slice(-8),
+  };
+  button.disabled = true;
+  button.textContent = '답변 생성 중…';
+  resultNode.insertAdjacentHTML('afterbegin', '<div class="card">이전 생성 결과와 현재 워크스페이스를 같이 읽고 답변 중입니다…</div>');
+  try {
+    const response = await fetch('/api/ai/workspaces/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    renderWorkspaceChatResult(data, prompt);
+    document.getElementById('workspace-chat-prompt').value = '';
+  } catch (error) {
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">피드백/Q&A 실패: ${escapeHtml(String(error))}</div>`);
+  } finally {
+    button.disabled = false;
+    button.textContent = '이어서 묻기';
   }
 }
 
@@ -902,6 +962,7 @@ async function boot() {
   document.getElementById('mode').addEventListener('change', toggleSceneFields);
   document.getElementById('generator-form').addEventListener('submit', handleGenerate);
   document.getElementById('workspace-design-form').addEventListener('submit', handleWorkspaceDesign);
+  document.getElementById('workspace-chat-form').addEventListener('submit', handleWorkspaceChat);
   document.getElementById('scene-workflow-form').addEventListener('submit', handleSceneWorkflow);
   document.getElementById('market-workflow-form').addEventListener('submit', handleMarketWorkflow);
   document.getElementById('analysis-form').addEventListener('submit', handleAnalysis);

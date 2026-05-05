@@ -81,6 +81,30 @@
             </div>
           </div>
         </div>
+        <div class="chat-assistant-card card">
+          <div class="section-head compact-section-head">
+            <div>
+              <h3>AI 피드백/Q&A</h3>
+              <p class="muted">이전 생성 결과와 현재 워크스페이스를 기반으로 질문하거나 내용 추가를 요청합니다.</p>
+            </div>
+            <span class="status-pill">재생성 아님 · 이어서 대화</span>
+          </div>
+          <form id="workspace-chat-form" class="chat-form">
+            <label>
+              질문/피드백
+              <textarea id="workspace-chat-prompt" rows="4" placeholder="예: 방금 만든 세계관에 금기 규칙을 3개 더 추가해줘. 기존 인물 관계와 충돌하지 않게."></textarea>
+            </label>
+            <label>
+              모델
+              <select id="workspace-chat-model"></select>
+            </label>
+            <button id="workspace-chat-button" type="submit">이어서 묻기</button>
+          </form>
+          <div id="workspace-chat-meta" class="muted"></div>
+          <div id="workspace-chat-result" class="chat-thread stack">
+            <div class="ghost-card">AI가 만든 설계안, 집필 초안, 현재 워크스페이스를 참조해 Q&A와 추가 후보를 이어서 보여줍니다.</div>
+          </div>
+        </div>
       </section>
 
       <section class="panel">

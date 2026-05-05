@@ -183,6 +183,37 @@ button:disabled { opacity: 0.65; cursor: progress; }
   box-shadow: 0 0 28px rgba(113,112,255,0.20);
 }
 
+.chat-assistant-card {
+  margin-top: 18px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(34,211,238,0.12), transparent 28%),
+    var(--surface);
+}
+.compact-section-head {
+  margin-bottom: 12px;
+}
+.chat-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 220px) auto;
+  gap: 12px;
+  align-items: end;
+}
+.chat-thread {
+  margin-top: 12px;
+}
+.chat-message {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.user-message {
+  background: rgba(113,112,255,0.08);
+}
+.assistant-message {
+  background: rgba(34,211,238,0.07);
+  border-color: rgba(34,211,238,0.22);
+}
+
 .graph-panel { overflow: hidden; }
 .graph-view { display: grid; gap: 16px; }
 .graph-controls { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 1fr); gap: 14px; padding: 14px; border: 1px solid var(--border); border-radius: 18px; background: rgba(255,255,255,0.025); }
@@ -406,4 +437,8 @@ pre { white-space: pre-wrap; word-break: break-word; }
   .primary-button { justify-self: stretch; }
   .workflow-head { align-items: flex-start; }
   .verdict-pill { margin-left: 0; }
+}
+
+@media (max-width: 640px) {
+  .chat-form { grid-template-columns: 1fr; }
 }

@@ -90,6 +90,8 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "시장 조사 기반 집필 시퀀스" in combined
     assert "새 워크스페이스 만들기" in combined
     assert "AI 세계관 설계" in combined
+    assert "AI 피드백/Q&A" in combined
+    assert "이전 생성 결과와 현재 워크스페이스를 기반으로 질문하거나 내용 추가를 요청합니다." in combined
     assert "설계안 적용" in combined
     assert "장르/독자 약속 → 세계 규칙 → 인물·세력·장소 → 초기 온톨로지 → 오프닝 후킹" in combined
     assert "시장 조사 → 집필 전략 → 온톨로지 기반 집필 → 편집/업데이트" in combined
@@ -99,6 +101,8 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "episode-tabs" in script
     assert "selectedWritingId" in script
     assert "syncGraphToWriting" in script
+    assert "/api/ai/workspaces/chat" in script
+    assert "lastAiArtifact" in script
     assert "팔란티어식 링크 분석" not in combined
     forbidden_ui_fragments = [
         "Story Ontology Workspace",

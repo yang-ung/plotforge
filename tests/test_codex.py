@@ -17,6 +17,7 @@ from plotforge.codex import (
     MarketWritingWorkflowResult,
     WorkspaceBlueprint,
     WorkspaceDesignResult,
+    WorkspaceChatResult,
     SceneWorkflowResult,
     extract_json_object,
 )
@@ -116,6 +117,20 @@ class StubCodexService:
             ),
             sequence=["장르/독자 약속", "세계 규칙", "인물·세력·장소", "초기 온톨로지", "오프닝 후킹"],
             raw_text="workspace design raw",
+        )
+
+
+    def chat_about_workspace(self, request, *, workspace):
+        return WorkspaceChatResult(
+            workspace_id=request.workspace_id,
+            model="gpt-test",
+            answer="이 세계관은 기억 거래 규칙을 중심으로 확장하면 좋아요. 등대 조합의 대가 규칙을 추가하세요.",
+            follow_up_questions=["기억 거래의 비용을 정할까요?", "주인공의 금기를 정할까요?"],
+            proposed_additions=[
+                {"kind": "knowledge", "target": "기억 거래 규칙", "detail": "거래된 기억은 등대 불빛 아래에서만 복원된다."}
+            ],
+            context_summary="안개 항구의 계약자들 설계안과 현재 워크스페이스 온톨로지를 함께 참조함",
+            raw_text="workspace chat raw",
         )
 
     def generate_market_writing_workflow(self, request, *, workspace):
@@ -437,3 +452,47 @@ def test_created_workspace_persists_to_configured_runtime_file(tmp_path, monkeyp
 
     assert detail.status_code == 200
     assert detail.json()["project"]["name"] == "영속 항구"
+
+
+def test_workspace_chat_endpoint_answers_against_existing_workspace_and_artifact() -> None:
+    app = create_app(codex_service=StubCodexService())
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/ai/workspaces/chat",
+        json={
+            "workspace_id": "royal-mystery",
+            "prompt": "방금 만든 세계관에서 기억 거래 규칙을 더 추가해줘.",
+            "model": "gpt-test",
+            "artifact_type": "workspace_blueprint",
+            "artifact_payload": {
+                "title": "안개 항구의 계약자들",
+                "premise": "안개가 기억을 거래하는 항구 도시",
+                "initial_knowledge": ["실종된 계약서는 살아 있는 기억을 담고 있다."],
+            },
+            "conversation_history": [
+                {"role": "assistant", "content": "새 워크스페이스 설계안을 만들었습니다."},
+                {"role": "user", "content": "기억 거래 규칙이 더 필요해."},
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["workspace_id"] == "royal-mystery"
+    assert "기억 거래" in payload["answer"]
+    assert payload["proposed_additions"][0]["kind"] == "knowledge"
+    assert payload["follow_up_questions"]
+    assert "현재 워크스페이스" in payload["context_summary"]
+
+
+def test_workspace_chat_requires_known_workspace() -> None:
+    client = TestClient(create_app(codex_service=StubCodexService()))
+
+    response = client.post(
+        "/api/ai/workspaces/chat",
+        json={"workspace_id": "missing", "prompt": "이전 설계안에 대해 질문", "model": "gpt-test"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "workspace not found"

@@ -16,6 +16,7 @@ from plotforge.codex import (
     MarketWritingWorkflowRequest,
     PlotForgeCodexService,
     SceneWorkflowRequest,
+    WorkspaceChatRequest,
     WorkspaceDesignRequest,
 )
 from plotforge.ontology import StoryWorkspace, build_demo_workspace
@@ -133,6 +134,18 @@ def create_app(
     @app.post("/api/ai/workspaces/design")
     def ai_workspace_design(request: WorkspaceDesignRequest) -> dict:
         result = service.generate_workspace_design(request)
+        return result.model_dump()
+
+    @app.post("/api/ai/workspaces/chat")
+    def ai_workspace_chat(request: WorkspaceChatRequest) -> dict:
+        if use_registry:
+            registry = build_workspace_registry()
+            if request.workspace_id not in registry:
+                raise HTTPException(status_code=404, detail="workspace not found")
+            workspace = registry[request.workspace_id].workspace
+        else:
+            workspace = current_workspace()
+        result = service.chat_about_workspace(request, workspace=workspace)
         return result.model_dump()
 
     @app.post("/api/ai/workflows/scene")

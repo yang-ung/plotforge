@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{ project_name }} · {{ page_title }}</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <div>
+        <p class="eyebrow">Ontology-driven novel development</p>
+        <h1>{{ project_name }}</h1>
+        <p class="subtitle">{{ page_title }}</p>
+      </div>
+      <div class="hero-card">
+        <div class="hero-label">What it does</div>
+        <ul>
+          <li>Tracks characters, factions, places, scenes, and knowledge over time</li>
+          <li>Flags continuity errors before they leak into the manuscript</li>
+          <li>Provides a foundation for scene generation and authoring tools</li>
+        </ul>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="panel">
+        <h2>Project</h2>
+        <div id="project"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Workspace Summary</h2>
+        <div id="summary" class="stats"></div>
+      </section>
+
+      <section class="panel two-column">
+        <div>
+          <h2>Entities</h2>
+          <div id="entities" class="stack"></div>
+        </div>
+        <div>
+          <h2>Scenes</h2>
+          <div id="scenes" class="stack"></div>
+        </div>
+      </section>
+
+      <section class="panel two-column">
+        <div>
+          <h2>Scene Validation Issues</h2>
+          <div id="issues" class="stack"></div>
+        </div>
+        <div>
+          <h2>Timeline Relations</h2>
+          <div id="relations" class="stack"></div>
+        </div>
+      </section>
+    </main>
+
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>

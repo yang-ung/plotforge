@@ -1,0 +1,9 @@
+services:
+  plotforge:
+    build: .
+    container_name: plotforge
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-8781}:8000"
+    environment:
+      PLOTFORGE_WORKSPACE_JSON: /app/plotforge/data/demo_workspace.json

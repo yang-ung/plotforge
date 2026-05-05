@@ -1,0 +1,155 @@
+{
+  "project": {
+    "name": "PlotForge Demo",
+    "premise": "왕의 죽음을 둘러싼 거짓말과 혈통 비밀을 추적하는 궁정 미스터리",
+    "genre": "Fantasy Mystery",
+    "focus": "ontology-driven drafting and continuity validation"
+  },
+  "entities": {
+    "char_arin": {
+      "entity_type": "character",
+      "id": "char_arin",
+      "name": "아린",
+      "summary": "북부 귀족의 사생아이자 진실 추적자",
+      "tags": [],
+      "desires": [
+        "왕의 죽음의 진실 규명"
+      ],
+      "fears": [],
+      "secrets": [
+        "왕의 핏줄이라는 의혹"
+      ]
+    },
+    "char_sion": {
+      "entity_type": "character",
+      "id": "char_sion",
+      "name": "시온",
+      "summary": "왕실 기사이자 사건의 생존 증인",
+      "tags": [],
+      "desires": [],
+      "fears": [],
+      "secrets": []
+    },
+    "faction_north": {
+      "entity_type": "faction",
+      "id": "faction_north",
+      "name": "북부파",
+      "summary": "왕권 견제를 노리는 귀족 세력",
+      "tags": [],
+      "ideology": "분권"
+    },
+    "place_palace": {
+      "entity_type": "place",
+      "id": "place_palace",
+      "name": "왕궁",
+      "summary": "독살 사건이 벌어진 중심 무대",
+      "tags": [],
+      "region": "수도"
+    },
+    "place_gate": {
+      "entity_type": "place",
+      "id": "place_gate",
+      "name": "북문",
+      "summary": "국경으로 향하는 관문",
+      "tags": [],
+      "region": "북부 변경"
+    }
+  },
+  "relations": {
+    "rel_arin_member": {
+      "id": "rel_arin_member",
+      "subject_id": "char_arin",
+      "predicate": "member_of",
+      "object_id": "faction_north",
+      "span": {
+        "start_chapter": 1,
+        "end_chapter": null
+      },
+      "visibility": "public",
+      "intensity": null
+    },
+    "rel_arin_sion": {
+      "id": "rel_arin_sion",
+      "subject_id": "char_arin",
+      "predicate": "distrusts",
+      "object_id": "char_sion",
+      "span": {
+        "start_chapter": 3,
+        "end_chapter": 8
+      },
+      "visibility": "private",
+      "intensity": 0.8
+    }
+  },
+  "knowledge_facts": {
+    "know_arin_poison": {
+      "id": "know_arin_poison",
+      "knower_id": "char_arin",
+      "fact": "왕은 독살되었다",
+      "span": {
+        "start_chapter": 2,
+        "end_chapter": null
+      },
+      "certainty": 0.4,
+      "source": "anonymous_letter"
+    },
+    "know_reader_bloodline": {
+      "id": "know_reader_bloodline",
+      "knower_id": "char_narrator",
+      "fact": "아린은 왕의 사생아다",
+      "span": {
+        "start_chapter": 6,
+        "end_chapter": null
+      },
+      "certainty": 1.0,
+      "source": "omniscient_narration"
+    }
+  },
+  "events": {
+    "event_sion_death": {
+      "id": "event_sion_death",
+      "name": "시온의 죽음",
+      "event_type": "death",
+      "chapter": 5,
+      "participant_ids": [
+        "char_sion"
+      ],
+      "location_id": "place_gate",
+      "consequence_ids": [
+        "status:char_sion:dead"
+      ]
+    }
+  },
+  "scenes": {
+    "scene_trial": {
+      "id": "scene_trial",
+      "chapter": 4,
+      "pov_character_id": "char_arin",
+      "location_id": "place_palace",
+      "participant_ids": [
+        "char_arin",
+        "char_sion"
+      ],
+      "goal": "시온이 무엇을 숨기는지 떠본다",
+      "conflict": "충성심과 의심이 부딪힌다",
+      "revealed_facts": [
+        "왕은 독살되었다"
+      ]
+    },
+    "scene_gate": {
+      "id": "scene_gate",
+      "chapter": 7,
+      "pov_character_id": "char_arin",
+      "location_id": "place_gate",
+      "participant_ids": [
+        "char_arin",
+        "char_sion"
+      ],
+      "goal": "도망친 사제를 붙잡는다",
+      "conflict": "진실을 모르는 채 추궁한다",
+      "revealed_facts": [
+        "아린은 왕의 사생아다"
+      ]
+    }
+  }
+}

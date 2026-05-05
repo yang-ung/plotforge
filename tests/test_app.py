@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
+
 from fastapi.testclient import TestClient
 
-from plotforge.app import app
+from plotforge.app import app, create_app
+from plotforge.ontology import build_demo_workspace
 
 
 client = TestClient(app)
@@ -43,3 +46,27 @@ def test_scene_validation_endpoint_returns_404_for_unknown_scene() -> None:
 
     assert response.status_code == 404
     assert response.json()["detail"] == "scene not found"
+
+
+def test_health_endpoint_reports_loaded_workspace() -> None:
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "workspace": "PlotForge Demo"}
+
+
+def test_create_app_can_load_workspace_from_json_file(tmp_path) -> None:
+    workspace = build_demo_workspace()
+    payload = workspace.model_dump(mode="json")
+    payload["project"]["name"] = "OCI Workspace"
+    payload["project"]["focus"] = "deployed configuration"
+    workspace_path = tmp_path / "workspace.json"
+    workspace_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    app = create_app(workspace_json_path=workspace_path)
+    local_client = TestClient(app)
+
+    response = local_client.get("/api/workspace")
+
+    assert response.status_code == 200
+    assert response.json()["project"]["name"] == "OCI Workspace"

@@ -35,11 +35,13 @@ chmod +x scripts/deploy_oci.sh
 TARGET_DIR=/opt/plotforge PORT=8781 ./scripts/deploy_oci.sh
 ```
 
-To register the Nginx Proxy Manager host on the OCI box:
+This deployment expects the existing Docker network named `proxy` so the Nginx Proxy Manager container can reach `plotforge:8000` directly.
+
+To register the reverse-proxy host on the OCI box:
 ```bash
-python3 scripts/register_npm_proxy.py
+sudo python3 scripts/register_npm_proxy.py
 sudo docker restart npm-app-1
 ```
 
-That creates or updates an HTTP proxy host for `pf.rsqaured.kr` pointing to `127.0.0.1:8781`.
+That writes a manual proxy include for `pf.rsqaured.kr` and forwards it to `plotforge:8000` on the shared Docker `proxy` network.
 SSL can be added later in NPM once DNS is live.

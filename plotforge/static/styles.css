@@ -126,6 +126,7 @@ button:disabled { opacity: 0.65; cursor: progress; }
 .timeline-scale { display: flex; justify-content: space-between; gap: 6px; margin-top: 8px; }
 .timeline-scale button { background: rgba(255,255,255,0.04); color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 5px 8px; font-size: 12px; }
 .timeline-scale button.active { color: #08101f; background: linear-gradient(135deg, var(--accent-2), var(--success)); }
+.timeline-episode-chip { display: inline-block; margin-left: 8px; padding: 3px 8px; border-radius: 999px; color: #08101f; background: var(--warning); font-size: 12px; }
 .graph-shell { display: grid; grid-template-columns: minmax(520px, 1fr) 340px; gap: 18px; align-items: stretch; }
 .graph-canvas {
   position: relative;
@@ -215,6 +216,15 @@ button:disabled { opacity: 0.65; cursor: progress; }
 
 .episode-board { display: grid; gap: 16px; }
 .episode-list { display: grid; gap: 16px; }
+.episode-tabs { border: 1px solid var(--border); border-radius: 18px; padding: 14px; background: rgba(255,255,255,0.025); }
+.episode-tab-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 2px; }
+.episode-tab { min-width: 180px; display: grid; gap: 4px; text-align: left; color: var(--muted-2); border: 1px solid var(--border); background: rgba(255,255,255,0.035); }
+.episode-tab strong { color: var(--text); }
+.episode-tab span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.episode-tab small { color: var(--muted); }
+.episode-tab.active { border-color: rgba(34,211,238,0.62); background: rgba(34,211,238,0.12); box-shadow: 0 0 24px rgba(34,211,238,0.16); }
+.selected-episode-label { color: var(--accent-2); font-size: 13px; letter-spacing: .04em; }
+.single-episode { align-items: start; }
 .episode-card {
   border: 1px solid var(--border);
   border-radius: 22px;

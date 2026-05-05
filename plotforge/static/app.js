@@ -3,6 +3,7 @@ let workspaceIndex = null;
 let codexStatus = null;
 let activeWorkspaceId = 'royal-mystery';
 let graphViewState = { chapter: null, filters: new Set(['character', 'faction', 'place', 'knowledge', 'source']) };
+let selectedWritingId = null;
 
 const SUMMARY_LABELS = {
   entity_count: '엔티티 수',
@@ -28,6 +29,10 @@ async function loadWorkspace(workspaceId = activeWorkspaceId) {
   const response = await fetch(`/api/workspaces/${encodeURIComponent(workspaceId)}`);
   const payload = await response.json();
   workspacePayload = payload;
+  if (!payload.writings?.some(writing => writing.id === selectedWritingId)) {
+    selectedWritingId = payload.writings?.[0]?.id || null;
+  }
+  syncGraphToWriting(payload.writings?.find(writing => writing.id === selectedWritingId));
 
   renderProject(payload.project);
   renderSummary(payload.summary);
@@ -127,7 +132,7 @@ function renderGraph(graph) {
         </div>
       </div>
       <div class="timeline-control">
-        <div class="control-title">시간축 <strong>${selectedChapter}장</strong></div>
+        <div class="control-title">시간축 <strong>${selectedChapter}장</strong>${selectedWritingLabel(selectedChapter)}</div>
         <input id="graph-chapter-range" type="range" min="${graph.timeline?.min_chapter ?? 0}" max="${graph.timeline?.max_chapter ?? 0}" step="1" value="${selectedChapter}" aria-label="시간축" />
         <div class="timeline-scale">
           ${(graph.timeline?.chapters || []).map(chapter => `<button type="button" data-chapter-jump="${chapter}" class="${chapter === selectedChapter ? 'active' : ''}">${chapter}장</button>`).join('')}
@@ -369,13 +374,50 @@ function renderWritings(writings) {
     return;
   }
   const sorted = [...writings].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
+  const selected = sorted.find(writing => writing.id === selectedWritingId) || sorted[0];
+  selectedWritingId = selected.id;
   node.innerHTML = `
     <div class="episode-board">
-      <div class="episode-list">
-        ${sorted.map(writing => renderEpisodeCard(writing)).join('')}
+      <div class="episode-tabs" aria-label="회차 선택">
+        <div class="control-title">회차 선택</div>
+        <div class="episode-tab-row">
+          ${sorted.map(writing => `
+            <button class="episode-tab ${writing.id === selected.id ? 'active' : ''}" type="button" data-writing-id="${escapeHtml(writing.id)}">
+              <strong>${writing.episode ?? writing.chapter ?? '-'}화</strong>
+              <span>${escapeHtml(writing.title.replace(/^\d+화 · /, ''))}</span>
+              <small>장 ${writing.chapter ?? writing.episode ?? '-'}</small>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+      <div class="selected-episode-label">선택 회차 · ${selected.episode ?? selected.chapter ?? '-'}화</div>
+      <div class="episode-list single-episode">
+        ${renderEpisodeCard(selected)}
       </div>
     </div>
   `;
+  node.querySelectorAll('[data-writing-id]').forEach(button => {
+    button.addEventListener('click', () => {
+      selectedWritingId = button.dataset.writingId;
+      const writing = sorted.find(item => item.id === selectedWritingId);
+      syncGraphToWriting(writing);
+      renderWritings(sorted);
+      renderGraph(workspacePayload.graph);
+    });
+  });
+}
+
+function syncGraphToWriting(writing) {
+  if (!writing) return;
+  graphViewState.chapter = Number(writing.chapter ?? writing.episode ?? graphViewState.chapter ?? 0);
+}
+
+function selectedWritingLabel(chapter) {
+  const writing = (workspacePayload?.writings || []).find(item => item.id === selectedWritingId);
+  if (!writing) return '';
+  const writingChapter = Number(writing.chapter ?? writing.episode ?? -1);
+  if (writingChapter !== Number(chapter)) return '';
+  return ` <span class="timeline-episode-chip">선택 회차 ${writing.episode ?? writing.chapter}화</span>`;
 }
 
 function renderEpisodeCard(writing) {

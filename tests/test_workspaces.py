@@ -79,6 +79,8 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "엔티티" in combined
     assert "집필물" in combined
     assert "회차별 원고" in combined
+    assert "회차 선택" in combined
+    assert "선택 회차" in combined
     assert "그래프 캔버스" in combined
     assert "노드 상세" in combined
     assert "그래프 필터" in combined
@@ -88,6 +90,9 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert 'id="entities"' not in html
     assert 'id="relations"' not in html
     assert 'id="knowledge"' not in html
+    assert "episode-tabs" in script
+    assert "selectedWritingId" in script
+    assert "syncGraphToWriting" in script
     assert "팔란티어식 링크 분석" not in combined
     forbidden_ui_fragments = [
         "Story Ontology Workspace",

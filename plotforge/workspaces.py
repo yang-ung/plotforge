@@ -78,12 +78,29 @@ def build_workspace_registry() -> dict[str, WorkspaceBundle]:
             workspace=royal,
             writings=[
                 {
-                    "id": "draft_royal_gate",
-                    "title": "북문 아래의 추궁",
+                    "id": "episode_royal_01",
+                    "episode": 1,
+                    "title": "1화 · 독이 든 축배",
+                    "scene_id": "scene_interrogation",
+                    "chapter": 4,
+                    "body": "아린은 왕궁의 연회장에서 왕이 독살되었다는 익명 편지를 받았다. 북부파 소속인 아린은 침묵했고, 시온은 아린에게 왕궁 밖으로 나가지 말라고 경고했다.",
+                    "ontology_changes": [
+                        {"change_type": "추가", "target_type": "지식", "target_name": "왕은 독살되었다", "description": "아린이 익명 편지를 통해 독살 가능성을 처음 인지한다."},
+                        {"change_type": "추가", "target_type": "관계", "target_name": "아린 → 소속 → 북부파", "description": "아린의 정치적 배경이 독자에게 공개된다."},
+                    ],
+                },
+                {
+                    "id": "episode_royal_02",
+                    "episode": 2,
+                    "title": "2화 · 북문 아래의 추궁",
                     "scene_id": "scene_gate",
                     "chapter": 7,
                     "body": "아린은 북문에서 시온을 불신했다. 시온은 왕이 독살되었다는 사실을 알고 있었지만 침묵했다. 북부파의 밀사가 성문 밖으로 사라졌다.",
-                }
+                    "ontology_changes": [
+                        {"change_type": "수정", "target_type": "관계", "target_name": "아린 → 불신 → 시온", "description": "의심이 명시적 불신으로 강화된다."},
+                        {"change_type": "추가", "target_type": "사건", "target_name": "북문 도주 단서", "description": "북부파 밀사가 다음 추적 장면의 원인이 된다."},
+                    ],
+                },
             ],
         ),
         "star-archive": WorkspaceBundle(
@@ -91,12 +108,29 @@ def build_workspace_registry() -> dict[str, WorkspaceBundle]:
             workspace=star,
             writings=[
                 {
-                    "id": "draft_star_signal",
-                    "title": "폐쇄된 항성 관측실",
+                    "id": "episode_star_01",
+                    "episode": 1,
+                    "title": "1화 · 사라진 별빛",
                     "scene_id": "scene_signal",
                     "chapter": 2,
-                    "body": "린은 관측실에서 노아를 의심했다. 오르트 의회가 항성 기록을 삭제했다는 사실이 드러났다. 기록 보관소는 봉쇄되었다.",
-                }
+                    "body": "린은 관측실에서 노아를 의심했다. 오르트 의회가 항성 기록을 삭제했다는 사실이 드러났다. 기록 보관소는 아직 열려 있었지만 접근 로그가 사라졌다.",
+                    "ontology_changes": [
+                        {"change_type": "추가", "target_type": "지식", "target_name": "항성 기록이 삭제되었다", "description": "린이 삭제된 항성 기록의 존재를 확인한다."},
+                        {"change_type": "수정", "target_type": "관계", "target_name": "린 → 조사 → 기록 보관소", "description": "조사 목표가 추측에서 직접 복원으로 구체화된다."},
+                    ],
+                },
+                {
+                    "id": "episode_star_02",
+                    "episode": 2,
+                    "title": "2화 · 봉쇄 명령",
+                    "scene_id": "scene_archive_lock",
+                    "chapter": 3,
+                    "body": "기록 보관소가 봉쇄되자 린은 노아의 보호가 감시인지 의심했다. 오르트 의회가 기록을 조작했다는 비밀 명령의 흔적이 남았다.",
+                    "ontology_changes": [
+                        {"change_type": "추가", "target_type": "사건", "target_name": "기록 보관소 봉쇄", "description": "보관소 접근 상태가 열림에서 봉쇄로 바뀐다."},
+                        {"change_type": "삭제", "target_type": "상태", "target_name": "보관소 자유 접근", "description": "기존 조사 경로가 사라지고 우회 접근이 필요해진다."},
+                    ],
+                },
             ],
         ),
     }
@@ -238,7 +272,12 @@ def _issue_payload(issue: dict[str, Any], workspace: StoryWorkspace) -> dict[str
 
 
 def _writing_payload(writing: dict[str, Any], workspace: StoryWorkspace) -> dict[str, Any]:
-    return {**writing, "impact": _impact_for_text(str(writing.get("body", "")), workspace)}
+    return {
+        **writing,
+        "episode": int(writing.get("episode") or writing.get("chapter") or 0),
+        "ontology_changes": writing.get("ontology_changes", []),
+        "impact": _impact_for_text(str(writing.get("body", "")), workspace),
+    }
 
 
 def _impact_for_text(text: str, workspace: StoryWorkspace) -> dict[str, Any]:
@@ -325,7 +364,34 @@ def _append_pair_relation(changes: list[dict[str, Any]], workspace: StoryWorkspa
 
 
 def _graph_payload(workspace: StoryWorkspace) -> dict[str, Any]:
+    entities = list(workspace.entities.values())
+    degree: dict[str, int] = {entity.id: 0 for entity in entities}
+    for relation in workspace.relations.values():
+        degree[relation.subject_id] = degree.get(relation.subject_id, 0) + 1
+        degree[relation.object_id] = degree.get(relation.object_id, 0) + 1
+    coordinates = _graph_coordinates(len(entities))
     return {
-        "nodes": [{"id": entity.id, "name": entity.name, "type_label": ENTITY_TYPE_KOREAN.get(entity.entity_type, entity.entity_type)} for entity in workspace.entities.values()],
+        "nodes": [
+            {
+                "id": entity.id,
+                "name": entity.name,
+                "type": entity.entity_type,
+                "type_label": ENTITY_TYPE_KOREAN.get(entity.entity_type, entity.entity_type),
+                "summary": entity.summary,
+                "degree": degree.get(entity.id, 0),
+                "x": coordinates[index][0],
+                "y": coordinates[index][1],
+            }
+            for index, entity in enumerate(entities)
+        ],
         "edges": [_relation_payload(relation, workspace) for relation in workspace.relations.values()],
     }
+
+
+def _graph_coordinates(count: int) -> list[tuple[int, int]]:
+    if count <= 0:
+        return []
+    preset = [(50, 22), (78, 46), (64, 78), (30, 74), (18, 40), (50, 50), (82, 78), (18, 78)]
+    if count <= len(preset):
+        return preset[:count]
+    return [(preset[index % len(preset)][0], preset[index % len(preset)][1]) for index in range(count)]

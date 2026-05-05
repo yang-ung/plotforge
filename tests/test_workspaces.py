@@ -33,9 +33,15 @@ def test_workspace_detail_contains_distinct_story_content_and_writing_impacts() 
     assert star["writings"]
     assert royal["writings"][0]["impact"]["referenced_entities"]
     assert royal["writings"][0]["impact"]["relation_changes"]
+    assert {writing["episode"] for writing in royal["writings"]} >= {1, 2}
+    assert all("ontology_changes" in writing for writing in royal["writings"])
+    assert any(change["change_type"] == "추가" for writing in royal["writings"] for change in writing["ontology_changes"])
+    assert any(change["change_type"] == "수정" for writing in royal["writings"] for change in writing["ontology_changes"])
     assert "graph" in royal
     assert royal["graph"]["nodes"]
     assert royal["graph"]["edges"]
+    assert all("x" in node and "y" in node and "degree" in node for node in royal["graph"]["nodes"])
+    assert all("subject_id" in edge and "object_id" in edge for edge in royal["graph"]["edges"])
 
 
 def test_analyze_writing_text_reports_entity_relation_and_knowledge_changes() -> None:
@@ -67,6 +73,9 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "워크스페이스" in combined
     assert "엔티티" in combined
     assert "집필물" in combined
+    assert "회차별 원고" in combined
+    assert "그래프 캔버스" in combined
+    assert "노드 상세" in combined
     assert "변화 분석" in combined
     forbidden_ui_fragments = [
         "Story Ontology Workspace",

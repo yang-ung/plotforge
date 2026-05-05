@@ -97,18 +97,85 @@ function renderSummary(summary) {
 function renderGraph(graph) {
   const nodes = graph?.nodes || [];
   const edges = graph?.edges || [];
+  if (!nodes.length) {
+    document.getElementById('graph').innerHTML = '<div class="card">표시할 엔티티가 없습니다.</div>';
+    return;
+  }
+  const selectedId = nodes.some(node => node.id === window.selectedGraphNodeId) ? window.selectedGraphNodeId : nodes[0].id;
+  window.selectedGraphNodeId = selectedId;
+  const selectedNode = nodes.find(node => node.id === selectedId) || nodes[0];
+  const nodeById = Object.fromEntries(nodes.map(node => [node.id, node]));
   document.getElementById('graph').innerHTML = `
-    <div class="graph-nodes">
-      ${nodes.map(node => `<span class="node-pill">${escapeHtml(node.type_label)} · ${escapeHtml(node.name)}</span>`).join('')}
+    <div class="graph-shell">
+      <div class="graph-canvas" aria-label="그래프 캔버스">
+        <svg class="graph-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          ${edges.map(edge => {
+            const source = nodeById[edge.subject_id];
+            const target = nodeById[edge.object_id];
+            if (!source || !target) return '';
+            return `<line class="${edge.subject_id === selectedId || edge.object_id === selectedId ? 'related' : ''}" x1="${source.x}" y1="${source.y}" x2="${target.x}" y2="${target.y}" />`;
+          }).join('')}
+        </svg>
+        ${edges.map(edge => renderGraphEdgeLabel(edge, nodeById, selectedId)).join('')}
+        ${nodes.map(node => `
+          <button class="graph-node node-${escapeHtml(node.type)} ${node.id === selectedId ? 'active' : ''}" style="left:${node.x}%; top:${node.y}%" data-node-id="${node.id}" onpointerdown="selectGraphNode('${escapeHtml(node.id)}')" onclick="selectGraphNode('${escapeHtml(node.id)}')" type="button" aria-label="${escapeHtml(node.name)} 상세 보기">
+            <span class="node-orb"></span>
+            <strong>${escapeHtml(node.name)}</strong>
+            <small>${escapeHtml(node.type_label)} · 연결 ${node.degree}</small>
+          </button>
+        `).join('')}
+      </div>
+      <aside id="graph-detail" class="graph-detail" aria-label="노드 상세">
+        ${renderGraphDetail(selectedNode)}
+      </aside>
     </div>
-    <div class="graph-edges">
-      ${edges.map(edge => `
-        <div class="edge-line">
-          <strong>${escapeHtml(edge.subject_name)}</strong>
-          <span>${escapeHtml(predicateLabel(edge.predicate || edge.predicate_label))}</span>
-          <strong>${escapeHtml(edge.object_name)}</strong>
-        </div>
-      `).join('')}
+  `;
+  document.querySelectorAll('.graph-node').forEach(button => {
+    button.addEventListener('click', () => selectGraphNode(button.dataset.nodeId));
+  });
+}
+
+function renderGraphEdgeLabel(edge, nodeById, selectedId) {
+  const source = nodeById[edge.subject_id];
+  const target = nodeById[edge.object_id];
+  if (!source || !target) return '';
+  const left = (source.x + target.x) / 2;
+  const top = (source.y + target.y) / 2;
+  const related = edge.subject_id === selectedId || edge.object_id === selectedId ? 'related' : '';
+  return `<div class="graph-edge-label ${related}" style="left:${left}%; top:${top}%">${escapeHtml(edge.predicate_label || predicateLabel(edge.predicate))}</div>`;
+}
+
+function selectGraphNode(nodeId) {
+  window.selectedGraphNodeId = nodeId;
+  renderGraph(workspacePayload.graph);
+}
+
+function renderGraphDetail(node) {
+  const entity = (workspacePayload?.entities || []).find(item => item.id === node.id) || node;
+  const relations = (workspacePayload?.relations || []).filter(relation => relation.subject_id === node.id || relation.object_id === node.id);
+  const knowledge = (workspacePayload?.knowledge_facts || []).filter(fact => fact.knower_id === node.id);
+  const writings = (workspacePayload?.writings || []).filter(writing => writing.impact?.referenced_entities?.some(item => item.entity_id === node.id));
+  return `
+    <div class="detail-kicker">노드 상세</div>
+    <h3>${escapeHtml(entity.name)}</h3>
+    <span class="badge">${escapeHtml(entity.type_label || node.type_label)}</span>
+    <p>${escapeHtml(entity.summary || '')}</p>
+    ${entity.desires?.length ? `<p class="muted">욕망: ${entity.desires.map(escapeHtml).join(', ')}</p>` : ''}
+    ${entity.fears?.length ? `<p class="muted">두려움: ${entity.fears.map(escapeHtml).join(', ')}</p>` : ''}
+    ${entity.secrets?.length ? `<p class="muted">비밀: ${entity.secrets.map(escapeHtml).join(', ')}</p>` : ''}
+    ${entity.ideology ? `<p class="muted">이념: ${escapeHtml(entity.ideology)}</p>` : ''}
+    ${entity.region ? `<p class="muted">지역: ${escapeHtml(entity.region)}</p>` : ''}
+    <div class="detail-section">
+      <strong>연결</strong>
+      ${relations.length ? `<ul>${relations.map(relation => `<li>${escapeHtml(relation.subject_name)} → ${escapeHtml(predicateLabel(relation.predicate))} → ${escapeHtml(relation.object_name)}</li>`).join('')}</ul>` : '<p class="muted">연결 없음</p>'}
+    </div>
+    <div class="detail-section">
+      <strong>지식</strong>
+      ${knowledge.length ? `<ul>${knowledge.map(fact => `<li>${escapeHtml(fact.fact)} · 확신도 ${fact.certainty}</li>`).join('')}</ul>` : '<p class="muted">해당 엔티티가 알고 있는 지식 없음</p>'}
+    </div>
+    <div class="detail-section">
+      <strong>사용 회차</strong>
+      ${writings.length ? `<ul>${writings.map(writing => `<li>${writing.episode}화 · ${escapeHtml(writing.title.replace(/^\d+화 · /, ''))}</li>`).join('')}</ul>` : '<p class="muted">아직 회차 본문에 직접 등장하지 않음</p>'}
     </div>
   `;
 }
@@ -225,22 +292,74 @@ function renderIssues(issues) {
 function renderWritings(writings) {
   const node = document.getElementById('writings');
   if (!writings?.length) {
-    node.innerHTML = '<div class="card">아직 등록된 집필물이 없습니다.</div>';
+    node.innerHTML = '<div class="card">아직 등록된 회차 원고가 없습니다.</div>';
     return;
   }
-  node.innerHTML = writings.map(writing => `
-    <article class="card writing-card">
-      <div class="section-head">
+  const sorted = [...writings].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
+  node.innerHTML = `
+    <div class="episode-board">
+      <div class="episode-list">
+        ${sorted.map(writing => renderEpisodeCard(writing)).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderEpisodeCard(writing) {
+  const changes = writing.ontology_changes || [];
+  return `
+    <article class="episode-card">
+      <div class="episode-header">
         <div>
-          <span class="badge">${writing.chapter ?? '-'}장</span>
-          <h3>${escapeHtml(writing.title)}</h3>
+          <span class="episode-number">${writing.episode ?? writing.chapter ?? '-'}화</span>
+          <h3>${escapeHtml(writing.title.replace(/^\d+화 · /, ''))}</h3>
           <p class="muted">연결 장면: ${escapeHtml(sceneDisplayName(writing.scene_id))}</p>
         </div>
+        <div class="episode-metrics">
+          <span>엔티티 ${writing.impact?.referenced_entities?.length || 0}</span>
+          <span>관계 ${writing.impact?.relation_changes?.length || 0}</span>
+          <span>지식 ${writing.impact?.knowledge_changes?.length || 0}</span>
+        </div>
       </div>
-      <div class="prose-block">${formatMultiline(writing.body)}</div>
-      ${renderImpact(writing.impact)}
+      <div class="episode-content">
+        <div class="prose-block manuscript">${highlightOntologyText(writing.body, writing.impact)}</div>
+        <aside class="episode-ontology">
+          <strong>이 회차의 온톨로지 변화</strong>
+          ${changes.length ? `<div class="change-list">${changes.map(renderOntologyChange).join('')}</div>` : '<p class="muted">명시 변화 없음</p>'}
+          ${renderImpact(writing.impact)}
+        </aside>
+      </div>
     </article>
-  `).join('');
+  `;
+}
+
+function renderOntologyChange(change) {
+  const className = change.change_type === '삭제' ? 'delete' : change.change_type === '수정' ? 'modify' : 'add';
+  return `
+    <div class="change-item ${className}">
+      <span>${escapeHtml(change.change_type)}</span>
+      <strong>${escapeHtml(change.target_type)} · ${escapeHtml(change.target_name)}</strong>
+      <p>${escapeHtml(change.description)}</p>
+    </div>
+  `;
+}
+
+function highlightOntologyText(value, impact) {
+  let html = escapeHtml(value);
+  const names = [...new Set((impact?.referenced_entities || []).map(item => item.name).filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+  names.forEach(name => {
+    const escaped = escapeHtml(name);
+    html = html.replaceAll(escaped, `<mark>${escaped}</mark>`);
+  });
+  (impact?.knowledge_changes || []).forEach(item => {
+    const tokens = String(item.fact || '').split(/\s+/).filter(token => token.length >= 2);
+    tokens.slice(0, 2).forEach(token => {
+      const escaped = escapeHtml(token);
+      html = html.replaceAll(escaped, `<mark class="knowledge-mark">${escaped}</mark>`);
+    });
+  });
+  return html.replaceAll('\n', '<br />');
 }
 
 function renderImpact(impact) {

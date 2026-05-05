@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from plotforge.app import create_app
+
+
+def test_workspaces_endpoint_lists_separate_korean_workspaces() -> None:
+    client = TestClient(create_app())
+
+    response = client.get("/api/workspaces")
+
+    assert response.status_code == 200
+    payload = response.json()
+    ids = {item["id"] for item in payload["workspaces"]}
+    assert {"royal-mystery", "star-archive"}.issubset(ids)
+    names = {item["name"] for item in payload["workspaces"]}
+    assert "왕궁 독살 미스터리" in names
+    assert "별의 기록 보관소" in names
+    assert all(item["summary"]["entity_count"] > 0 for item in payload["workspaces"])
+
+
+def test_workspace_detail_contains_distinct_story_content_and_writing_impacts() -> None:
+    client = TestClient(create_app())
+
+    royal = client.get("/api/workspaces/royal-mystery").json()
+    star = client.get("/api/workspaces/star-archive").json()
+
+    assert royal["project"]["name"] == "왕궁 독살 미스터리"
+    assert star["project"]["name"] == "별의 기록 보관소"
+    assert {entity["name"] for entity in royal["entities"]}.isdisjoint({entity["name"] for entity in star["entities"]})
+    assert royal["writings"]
+    assert star["writings"]
+    assert royal["writings"][0]["impact"]["referenced_entities"]
+    assert royal["writings"][0]["impact"]["relation_changes"]
+    assert "graph" in royal
+    assert royal["graph"]["nodes"]
+    assert royal["graph"]["edges"]
+
+
+def test_analyze_writing_text_reports_entity_relation_and_knowledge_changes() -> None:
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/api/workspaces/royal-mystery/analyze-text",
+        json={
+            "title": "북문 대면",
+            "body": "아린은 북문에서 시온을 불신했다. 시온은 왕이 독살되었다는 사실을 알고 있었다.",
+        },
+    )
+
+    assert response.status_code == 200
+    impact = response.json()["impact"]
+    assert {item["entity_id"] for item in impact["referenced_entities"]} >= {"char_arin", "char_sion", "place_gate"}
+    assert any(change["predicate"] == "불신" for change in impact["relation_changes"])
+    assert any("왕은 독살되었다" in change["fact"] for change in impact["knowledge_changes"])
+
+
+def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
+    client = TestClient(create_app())
+
+    html = client.get("/").text
+    script = client.get("/static/app.js").text
+    combined = html + "\n" + script
+
+    assert "소설 온톨로지 작업실" in combined
+    assert "워크스페이스" in combined
+    assert "엔티티" in combined
+    assert "집필물" in combined
+    assert "변화 분석" in combined
+    forbidden_ui_fragments = [
+        "Story Ontology Workspace",
+        "Workspace Summary",
+        "Entities",
+        "Scenes",
+        "Timeline Relations",
+        "Validation issues",
+        "Planner",
+        "Writer",
+        "Critic",
+        "Genre:",
+        "Focus:",
+        "Desire:",
+        "Visibility:",
+        "Span:",
+        "SF",
+    ]
+    for fragment in forbidden_ui_fragments:
+        assert fragment not in combined

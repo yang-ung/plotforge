@@ -1,17 +1,42 @@
 let workspacePayload = null;
+let workspaceIndex = null;
 let codexStatus = null;
+let activeWorkspaceId = 'royal-mystery';
 
-async function loadWorkspace() {
-  const response = await fetch('/api/workspace');
+const SUMMARY_LABELS = {
+  entity_count: '엔티티 수',
+  relation_count: '연결 수',
+  knowledge_count: '지식 수',
+  event_count: '사건 수',
+  scene_count: '장면 수',
+};
+
+async function loadWorkspaceIndex() {
+  const response = await fetch('/api/workspaces');
+  workspaceIndex = await response.json();
+  const selector = document.getElementById('workspace-select');
+  selector.innerHTML = workspaceIndex.workspaces
+    .map(item => `<option value="${item.id}">${escapeHtml(item.name)}</option>`)
+    .join('');
+  selector.value = activeWorkspaceId;
+  renderWorkspaceList(workspaceIndex.workspaces);
+}
+
+async function loadWorkspace(workspaceId = activeWorkspaceId) {
+  activeWorkspaceId = workspaceId;
+  const response = await fetch(`/api/workspaces/${encodeURIComponent(workspaceId)}`);
   const payload = await response.json();
   workspacePayload = payload;
 
   renderProject(payload.project);
   renderSummary(payload.summary);
-  renderEntities(payload.entities);
-  renderScenes(payload.scenes, payload.scene_validation_issues);
-  renderIssues(payload.scene_validation_issues);
+  renderGraph(payload.graph);
+  renderEntityCards(payload.entities);
   renderRelations(payload.relations);
+  renderKnowledge(payload.knowledge_facts);
+  renderSceneCards(payload.scenes);
+  renderIssues(payload.scene_validation_issues);
+  renderWritings(payload.writings);
   initializeSceneDefaults(payload);
 }
 
@@ -22,13 +47,38 @@ async function loadCodexStatus() {
   populateModelOptions(codexStatus);
 }
 
+function renderWorkspaceList(workspaces) {
+  document.getElementById('workspace-list').innerHTML = workspaces.map(item => `
+    <button class="workspace-chip" data-workspace-id="${item.id}" type="button">
+      <strong>${escapeHtml(item.name)}</strong>
+      <span>${escapeHtml(item.premise)}</span>
+      <small>엔티티 ${item.summary.entity_count} · 연결 ${item.summary.relation_count} · 집필 장면 ${item.summary.scene_count}</small>
+    </button>
+  `).join('');
+
+  document.querySelectorAll('.workspace-chip').forEach(button => {
+    button.addEventListener('click', async () => {
+      document.getElementById('workspace-select').value = button.dataset.workspaceId;
+      await loadWorkspace(button.dataset.workspaceId);
+      markActiveWorkspace();
+    });
+  });
+  markActiveWorkspace();
+}
+
+function markActiveWorkspace() {
+  document.querySelectorAll('.workspace-chip').forEach(button => {
+    button.classList.toggle('active', button.dataset.workspaceId === activeWorkspaceId);
+  });
+}
+
 function renderProject(project) {
   document.getElementById('project').innerHTML = `
     <div class="card">
-      <h3>${project.name}</h3>
-      <p>${project.premise}</p>
-      <p class="muted">Genre: ${project.genre}</p>
-      <p class="muted">Focus: ${project.focus}</p>
+      <h3>${escapeHtml(project.name)}</h3>
+      <p>${escapeHtml(project.premise)}</p>
+      <p class="muted">장르: ${escapeHtml(project.genre)}</p>
+      <p class="muted">중점: ${escapeHtml(project.focus)}</p>
     </div>
   `;
 }
@@ -38,107 +88,211 @@ function renderSummary(summary) {
     .map(([key, value]) => `
       <div class="stat">
         <div class="stat-value">${value}</div>
-        <div class="stat-label">${key.replaceAll('_', ' ')}</div>
+        <div class="stat-label">${SUMMARY_LABELS[key] || key}</div>
       </div>
     `)
     .join('');
 }
 
-function renderEntities(entities) {
+function renderGraph(graph) {
+  const nodes = graph?.nodes || [];
+  const edges = graph?.edges || [];
+  document.getElementById('graph').innerHTML = `
+    <div class="graph-nodes">
+      ${nodes.map(node => `<span class="node-pill">${escapeHtml(node.type_label)} · ${escapeHtml(node.name)}</span>`).join('')}
+    </div>
+    <div class="graph-edges">
+      ${edges.map(edge => `
+        <div class="edge-line">
+          <strong>${escapeHtml(edge.subject_name)}</strong>
+          <span>${escapeHtml(predicateLabel(edge.predicate || edge.predicate_label))}</span>
+          <strong>${escapeHtml(edge.object_name)}</strong>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderEntityCards(entities) {
   document.getElementById('entities').innerHTML = entities.map(entity => `
-    <div class="card">
-      <span class="badge">${entity.entity_type}</span>
-      <h3>${entity.name}</h3>
-      <p>${entity.summary}</p>
-      ${entity.desires?.length ? `<p class="muted">Desire: ${entity.desires.join(', ')}</p>` : ''}
-      ${entity.ideology ? `<p class="muted">Ideology: ${entity.ideology}</p>` : ''}
-      ${entity.region ? `<p class="muted">Region: ${entity.region}</p>` : ''}
-      <p class="muted">ID: ${entity.id}</p>
+    <div class="card compact-card">
+      <span class="badge">${escapeHtml(entity.type_label || entity.entity_type)}</span>
+      <h3>${escapeHtml(entity.name)}</h3>
+      <p>${escapeHtml(entity.summary)}</p>
+      ${entity.desires?.length ? `<p class="muted">욕망: ${entity.desires.map(escapeHtml).join(', ')}</p>` : ''}
+      ${entity.fears?.length ? `<p class="muted">두려움: ${entity.fears.map(escapeHtml).join(', ')}</p>` : ''}
+      ${entity.secrets?.length ? `<p class="muted">비밀: ${entity.secrets.map(escapeHtml).join(', ')}</p>` : ''}
+      ${entity.ideology ? `<p class="muted">이념: ${escapeHtml(entity.ideology)}</p>` : ''}
+      ${entity.region ? `<p class="muted">지역: ${escapeHtml(entity.region)}</p>` : ''}
     </div>
   `).join('');
 }
 
-function renderScenes(scenes, issues) {
-  const sceneIssueMap = new Map();
-  for (const issue of issues) {
-    sceneIssueMap.set(issue.scene_id, (sceneIssueMap.get(issue.scene_id) || 0) + 1);
-  }
-
-  document.getElementById('scenes').innerHTML = scenes.map(scene => `
-    <div class="card">
-      <span class="badge">chapter ${scene.chapter}</span>
-      <h3>${scene.id}</h3>
-      <p>${scene.goal}</p>
-      <p class="muted">Conflict: ${scene.conflict}</p>
-      <p class="muted">POV: ${scene.pov_character_id}</p>
-      <p class="muted">Participants: ${scene.participant_ids.join(', ')}</p>
-      <p class="muted">Validation issues: ${sceneIssueMap.get(scene.id) || 0}</p>
-    </div>
-  `).join('');
-}
-
-function renderIssues(issues) {
-  document.getElementById('issues').innerHTML = issues.map(issue => `
-    <div class="card issue">
-      <h4>${issue.code}</h4>
-      <p class="muted">Scene: ${issue.scene_id}</p>
-      <p class="muted">Entity: ${issue.entity_id}</p>
-      ${issue.fact ? `<p>Fact: ${issue.fact}</p>` : ''}
-    </div>
-  `).join('');
+function predicateLabel(predicate) {
+  const labels = {
+    member_of: '소속',
+    distrusts: '불신',
+    protects: '보호',
+    investigates: '조사',
+    opposes: '대립',
+    knows: '인지',
+    allied_with: '동맹',
+    controls: '통제',
+    trusts: '신뢰',
+  };
+  return labels[predicate] || predicate;
 }
 
 function renderRelations(relations) {
   document.getElementById('relations').innerHTML = relations.map(relation => `
-    <div class="card">
-      <h4>${relation.subject_id} → ${relation.predicate} → ${relation.object_id}</h4>
-      <p class="muted">Visibility: ${relation.visibility}</p>
-      <p class="muted">Span: ${relation.span.start_chapter ?? 'start'} ~ ${relation.span.end_chapter ?? 'ongoing'}</p>
+    <div class="card compact-card">
+      <h4>${escapeHtml(relation.subject_name)} → ${escapeHtml(predicateLabel(relation.predicate))} → ${escapeHtml(relation.object_name)}</h4>
+      <p class="muted">공개 범위: ${escapeHtml(relation.visibility_label)}</p>
+      <p class="muted">유효 장: ${relation.span.start_chapter ?? '처음'} ~ ${relation.span.end_chapter ?? '계속'}</p>
+      ${relation.intensity !== null && relation.intensity !== undefined ? `<p class="muted">강도: ${relation.intensity}</p>` : ''}
     </div>
   `).join('');
+}
+
+function displayNameForEntity(entityId) {
+  const entity = (workspacePayload?.entities || []).find(item => item.id === entityId);
+  if (entity) return entity.name;
+  const labels = {
+    char_narrator: '전지적 서술',
+  };
+  return labels[entityId] || '미정';
+}
+
+function sourceLabel(source) {
+  const labels = {
+    anonymous_letter: '익명 편지',
+    omniscient_narration: '전지적 서술',
+    system_log: '시스템 기록',
+    sensor_log: '센서 기록',
+  };
+  return labels[source] || source;
+}
+
+function renderKnowledge(facts) {
+  document.getElementById('knowledge').innerHTML = facts.map(fact => `
+    <div class="card compact-card">
+      <span class="badge">${escapeHtml(displayNameForEntity(fact.knower_id))}</span>
+      <h4>${escapeHtml(fact.fact)}</h4>
+      <p class="muted">확신도: ${fact.certainty}</p>
+      <p class="muted">출처: ${escapeHtml(sourceLabel(fact.source || '미상'))}</p>
+      <p class="muted">유효 장: ${fact.span.start_chapter ?? '처음'} ~ ${fact.span.end_chapter ?? '계속'}</p>
+    </div>
+  `).join('');
+}
+
+function renderSceneCards(scenes) {
+  document.getElementById('scenes').innerHTML = scenes.map(scene => `
+    <div class="card compact-card">
+      <span class="badge">${scene.chapter}장</span>
+      <h3>${scene.chapter}장 장면</h3>
+      <p>${escapeHtml(scene.goal)}</p>
+      <p class="muted">갈등: ${escapeHtml(scene.conflict)}</p>
+      <p class="muted">시점: ${escapeHtml(scene.pov_name)}</p>
+      <p class="muted">장소: ${escapeHtml(scene.location_name || '미정')}</p>
+      <p class="muted">등장: ${scene.participant_names.map(escapeHtml).join(', ')}</p>
+      <p class="muted">검증 이슈: ${scene.validation_issues?.length || 0}</p>
+    </div>
+  `).join('');
+}
+
+function sceneDisplayName(sceneId) {
+  const scene = (workspacePayload?.scenes || []).find(item => item.id === sceneId);
+  if (!scene) return '미정';
+  return `${scene.chapter}장 · ${scene.goal}`;
+}
+
+function renderIssues(issues) {
+  const target = document.getElementById('issues');
+  if (!issues?.length) {
+    target.innerHTML = '<div class="card success-border">현재 감지된 검증 이슈가 없습니다.</div>';
+    return;
+  }
+  target.innerHTML = issues.map(issue => `
+    <div class="card issue compact-card">
+      <h4>${escapeHtml(issue.label || issue.code)}</h4>
+      <p class="muted">장면: ${escapeHtml(sceneDisplayName(issue.scene_id))}</p>
+      <p class="muted">대상: ${escapeHtml(issue.entity_name || issue.entity_id)}</p>
+      ${issue.fact ? `<p>관련 사실: ${escapeHtml(issue.fact)}</p>` : ''}
+    </div>
+  `).join('');
+}
+
+function renderWritings(writings) {
+  const node = document.getElementById('writings');
+  if (!writings?.length) {
+    node.innerHTML = '<div class="card">아직 등록된 집필물이 없습니다.</div>';
+    return;
+  }
+  node.innerHTML = writings.map(writing => `
+    <article class="card writing-card">
+      <div class="section-head">
+        <div>
+          <span class="badge">${writing.chapter ?? '-'}장</span>
+          <h3>${escapeHtml(writing.title)}</h3>
+          <p class="muted">연결 장면: ${escapeHtml(sceneDisplayName(writing.scene_id))}</p>
+        </div>
+      </div>
+      <div class="prose-block">${formatMultiline(writing.body)}</div>
+      ${renderImpact(writing.impact)}
+    </article>
+  `).join('');
+}
+
+function renderImpact(impact) {
+  return `
+    <div class="impact-box">
+      <strong>변화 분석</strong>
+      <p class="muted">${escapeHtml(impact.summary)}</p>
+      <div class="impact-grid">
+        <div>${renderImpactList('언급 엔티티', impact.referenced_entities, item => `${item.type_label} · ${item.name}`)}</div>
+        <div>${renderImpactList('관계 변화', impact.relation_changes, item => `${item.subject_name} → ${item.predicate} → ${item.object_name} (${item.change_type})`)}</div>
+        <div>${renderImpactList('지식 변화', impact.knowledge_changes, item => `${item.knower_name}: ${item.fact} (${item.change_type})`)}</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderImpactList(title, items, formatter) {
+  if (!items?.length) {
+    return `<h4>${title}</h4><p class="muted">감지 없음</p>`;
+  }
+  return `<h4>${title}</h4><ul>${items.map(item => `<li>${escapeHtml(formatter(item))}</li>`).join('')}</ul>`;
 }
 
 function renderCodexStatus(status) {
   const node = document.getElementById('codex-status');
   if (status.connected) {
     node.className = 'status-pill ok';
-    node.textContent = `연결됨 · ${status.default_model ?? 'model unknown'}`;
+    node.textContent = `연결됨 · ${status.default_model ?? '모델 확인 필요'}`;
   } else {
     node.className = 'status-pill error';
-    node.textContent = `연결 안 됨 · ${status.error ?? 'unknown error'}`;
+    node.textContent = `연결 안 됨 · ${status.error ?? '오류 원인 미상'}`;
   }
 }
 
 function populateModelOptions(status) {
   const models = status.available_models?.length ? status.available_models : [status.default_model || 'gpt-5.5'];
   const markup = models.map(model => `<option value="${model}">${model}</option>`).join('');
-
   const generateSelect = document.getElementById('model');
   const workflowSelect = document.getElementById('workflow-model');
   generateSelect.innerHTML = markup;
   workflowSelect.innerHTML = markup;
-
-  if (status.default_model) {
-    generateSelect.value = status.default_model;
-  }
-
-  const workflowDefault = models.includes('gpt-5.4-mini')
-    ? 'gpt-5.4-mini'
-    : (status.default_model || models[0]);
-  workflowSelect.value = workflowDefault;
+  if (status.default_model) generateSelect.value = status.default_model;
+  workflowSelect.value = models.includes('gpt-5.4-mini') ? 'gpt-5.4-mini' : (status.default_model || models[0]);
 }
 
 function initializeSceneDefaults(payload) {
   const scenes = payload.scenes || [];
   const workflowSceneSelect = document.getElementById('workflow-scene-id');
   workflowSceneSelect.innerHTML = scenes
-    .map(scene => `<option value="${scene.id}">chapter ${scene.chapter} · ${scene.id} · ${scene.goal}</option>`)
+    .map(scene => `<option value="${scene.id}">${scene.chapter}장 · ${escapeHtml(scene.goal)}</option>`)
     .join('');
-
-  if (!scenes.length) {
-    return;
-  }
-
+  if (!scenes.length) return;
   const latestScene = [...scenes].sort((a, b) => b.chapter - a.chapter)[0];
   document.getElementById('chapter').value = latestScene.chapter;
   document.getElementById('pov_character_id').value = latestScene.pov_character_id;
@@ -152,22 +306,21 @@ function toggleSceneFields() {
 
 function renderGenerationResult(payload) {
   const resultNode = document.getElementById('generator-result');
-  const metaNode = document.getElementById('generator-meta');
-  metaNode.textContent = `model: ${payload.model}`;
+  document.getElementById('generator-meta').textContent = `사용 모델: ${payload.model}`;
 
   if (payload.mode === 'setting' && payload.setting) {
     const item = payload.setting;
     resultNode.innerHTML = `
       <div class="card">
         <span class="badge">설정 초안</span>
-        <h3>${item.title}</h3>
-        <p>${item.premise}</p>
+        <h3>${escapeHtml(item.title)}</h3>
+        <p>${escapeHtml(item.premise)}</p>
         <div class="list-block"><strong>세계 규칙</strong><ul>${item.world_rules.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
         <div class="list-block"><strong>세력</strong><ul>${item.factions.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
         <div class="list-block"><strong>장소</strong><ul>${item.places.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
         <div class="list-block"><strong>갈등 씨앗</strong><ul>${item.plot_hooks.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
       </div>
-      <details class="card"><summary>원본 JSON 응답</summary><pre>${escapeHtml(payload.raw_text)}</pre></details>
+      <details class="card"><summary>원본 응답</summary><pre>${escapeHtml(payload.raw_text)}</pre></details>
     `;
     return;
   }
@@ -181,65 +334,54 @@ function renderGenerationResult(payload) {
         <p class="muted">${escapeHtml(item.summary)}</p>
         <div class="prose-block">${formatMultiline(item.draft)}</div>
         <div class="list-block"><strong>연속성 메모</strong><ul>${item.continuity_notes.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
-        <div class="list-block"><strong>추천 revealed facts</strong><ul>${item.suggested_revealed_facts.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>추천 공개 사실</strong><ul>${item.suggested_revealed_facts.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
       </div>
-      <details class="card"><summary>원본 JSON 응답</summary><pre>${escapeHtml(payload.raw_text)}</pre></details>
+      <details class="card"><summary>원본 응답</summary><pre>${escapeHtml(payload.raw_text)}</pre></details>
     `;
   }
 }
 
 function renderWorkflowResult(payload) {
   const resultNode = document.getElementById('workflow-result');
-  const metaNode = document.getElementById('workflow-meta');
-  metaNode.textContent = `scene: ${payload.scene_id} · model: ${payload.model}`;
+  document.getElementById('workflow-meta').textContent = `장면: ${sceneDisplayName(payload.scene_id)} · 사용 모델: ${payload.model}`;
 
   resultNode.innerHTML = `
     <div class="workflow-grid">
       <div class="card workflow-card">
-        <div class="workflow-head">
-          <span class="badge">Planner</span>
-          <strong>장면 계획</strong>
-        </div>
+        <div class="workflow-head"><span class="badge">계획가</span><strong>장면 계획</strong></div>
         <p>${escapeHtml(payload.plan.objective)}</p>
         <div class="list-block"><strong>비트</strong><ul>${payload.plan.beats.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
-        <div class="list-block"><strong>반드시 넣을 것</strong><ul>${payload.plan.must_include.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>필수 요소</strong><ul>${payload.plan.must_include.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
         <div class="list-block"><strong>연속성 주의</strong><ul>${payload.plan.continuity_watchouts.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
       </div>
-
       <div class="card workflow-card">
-        <div class="workflow-head">
-          <span class="badge">Writer</span>
-          <strong>장면 초안</strong>
-        </div>
+        <div class="workflow-head"><span class="badge">집필가</span><strong>장면 초안</strong></div>
         <h3>${escapeHtml(payload.draft.title)}</h3>
         <p class="muted">${escapeHtml(payload.draft.summary)}</p>
         <div class="prose-block">${formatMultiline(payload.draft.draft)}</div>
         <div class="list-block"><strong>연속성 메모</strong><ul>${payload.draft.continuity_notes.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
-        <div class="list-block"><strong>추천 revealed facts</strong><ul>${payload.draft.suggested_revealed_facts.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>추천 공개 사실</strong><ul>${payload.draft.suggested_revealed_facts.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
       </div>
-
       <div class="card workflow-card ${payload.review.verdict === 'approved' ? 'success-border' : 'issue'}">
         <div class="workflow-head">
-          <span class="badge">Critic</span>
+          <span class="badge">검토자</span>
           <strong>검토 결과</strong>
           <span class="verdict-pill ${payload.review.verdict === 'approved' ? 'ok' : 'warn'}">${escapeHtml(payload.review.verdict)}</span>
         </div>
         <div class="list-block"><strong>강점</strong><ul>${payload.review.strengths.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
         <div class="list-block"><strong>수정 제안</strong><ul>${payload.review.revision_notes.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
-        <div class="list-block"><strong>Validator 이슈</strong>${renderValidationIssuesList(payload.review.validation_issues)}</div>
+        <div class="list-block"><strong>검증 이슈</strong>${renderValidationIssuesList(payload.review.validation_issues)}</div>
       </div>
     </div>
-    <details class="card"><summary>Planner raw</summary><pre>${escapeHtml(payload.raw_plan_text)}</pre></details>
-    <details class="card"><summary>Writer raw</summary><pre>${escapeHtml(payload.raw_draft_text)}</pre></details>
-    <details class="card"><summary>Critic raw</summary><pre>${escapeHtml(payload.raw_review_text)}</pre></details>
+    <details class="card"><summary>계획 원문</summary><pre>${escapeHtml(payload.raw_plan_text)}</pre></details>
+    <details class="card"><summary>집필 원문</summary><pre>${escapeHtml(payload.raw_draft_text)}</pre></details>
+    <details class="card"><summary>검토 원문</summary><pre>${escapeHtml(payload.raw_review_text)}</pre></details>
   `;
 }
 
 function renderValidationIssuesList(issues) {
-  if (!issues?.length) {
-    return '<p class="muted">추가 validator 이슈 없음</p>';
-  }
-  return `<ul>${issues.map(issue => `<li>${escapeHtml(issue.code)} · scene=${escapeHtml(issue.scene_id)}${issue.fact ? ` · fact=${escapeHtml(issue.fact)}` : ''}</li>`).join('')}</ul>`;
+  if (!issues?.length) return '<p class="muted">추가 검증 이슈 없음</p>';
+  return `<ul>${issues.map(issue => `<li>${escapeHtml(issue.label || issue.code)} · 장면=${escapeHtml(sceneDisplayName(issue.scene_id))}${issue.fact ? ` · 사실=${escapeHtml(issue.fact)}` : ''}</li>`).join('')}</ul>`;
 }
 
 function formatMultiline(value) {
@@ -247,7 +389,7 @@ function formatMultiline(value) {
 }
 
 function escapeHtml(value) {
-  return String(value)
+  return String(value ?? '')
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
@@ -257,37 +399,26 @@ async function handleGenerate(event) {
   event.preventDefault();
   const button = document.getElementById('generate-button');
   const resultNode = document.getElementById('generator-result');
-  const metaNode = document.getElementById('generator-meta');
   const mode = document.getElementById('mode').value;
   const payload = {
     mode,
     prompt: document.getElementById('prompt').value,
     model: document.getElementById('model').value || undefined,
   };
-
   if (mode === 'scene') {
     payload.chapter = Number(document.getElementById('chapter').value);
     payload.pov_character_id = document.getElementById('pov_character_id').value;
   }
-
   button.disabled = true;
   button.textContent = '생성 중…';
-  metaNode.textContent = '';
+  document.getElementById('generator-meta').textContent = '';
   resultNode.innerHTML = '<div class="card">Codex가 초안을 생성하고 있습니다…</div>';
-
   try {
-    const response = await fetch('/api/ai/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+    const response = await fetch('/api/ai/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json();
-    if (!response.ok) {
-      throw new Error(data.detail || JSON.stringify(data));
-    }
+    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
     renderGenerationResult(data);
   } catch (error) {
-    console.error(error);
     resultNode.innerHTML = `<div class="card issue">생성 실패: ${escapeHtml(String(error))}</div>`;
   } finally {
     button.disabled = false;
@@ -299,31 +430,21 @@ async function handleSceneWorkflow(event) {
   event.preventDefault();
   const button = document.getElementById('workflow-button');
   const resultNode = document.getElementById('workflow-result');
-  const metaNode = document.getElementById('workflow-meta');
   const payload = {
     scene_id: document.getElementById('workflow-scene-id').value,
     model: document.getElementById('workflow-model').value || undefined,
     prompt: document.getElementById('workflow-prompt').value,
   };
-
   button.disabled = true;
   button.textContent = '워크플로우 실행 중…';
-  metaNode.textContent = '';
-  resultNode.innerHTML = '<div class="card">Planner와 Writer, Critic이 장면을 협업 중입니다…</div>';
-
+  document.getElementById('workflow-meta').textContent = '';
+  resultNode.innerHTML = '<div class="card">계획가와 집필가, 검토자가 장면을 협업 중입니다…</div>';
   try {
-    const response = await fetch('/api/ai/workflows/scene', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+    const response = await fetch('/api/ai/workflows/scene', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json();
-    if (!response.ok) {
-      throw new Error(data.detail || JSON.stringify(data));
-    }
+    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
     renderWorkflowResult(data);
   } catch (error) {
-    console.error(error);
     resultNode.innerHTML = `<div class="card issue">워크플로우 실패: ${escapeHtml(String(error))}</div>`;
   } finally {
     button.disabled = false;
@@ -331,15 +452,44 @@ async function handleSceneWorkflow(event) {
   }
 }
 
+async function handleAnalysis(event) {
+  event.preventDefault();
+  const button = document.getElementById('analysis-button');
+  const resultNode = document.getElementById('analysis-result');
+  const payload = {
+    title: document.getElementById('analysis-title').value || '새 글',
+    body: document.getElementById('analysis-body').value,
+  };
+  button.disabled = true;
+  button.textContent = '분석 중…';
+  resultNode.innerHTML = '<div class="card">본문에서 설정 변화를 찾는 중입니다…</div>';
+  try {
+    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/analyze-text`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    resultNode.innerHTML = `<div class="card"><h3>${escapeHtml(data.title)}</h3>${renderImpact(data.impact)}</div>`;
+  } catch (error) {
+    resultNode.innerHTML = `<div class="card issue">분석 실패: ${escapeHtml(String(error))}</div>`;
+  } finally {
+    button.disabled = false;
+    button.textContent = '변화 분석';
+  }
+}
+
 async function boot() {
-  await Promise.all([loadWorkspace(), loadCodexStatus()]);
+  await loadWorkspaceIndex();
+  await Promise.all([loadWorkspace(activeWorkspaceId), loadCodexStatus()]);
+  document.getElementById('workspace-select').addEventListener('change', async event => {
+    await loadWorkspace(event.target.value);
+    markActiveWorkspace();
+  });
   document.getElementById('mode').addEventListener('change', toggleSceneFields);
   document.getElementById('generator-form').addEventListener('submit', handleGenerate);
   document.getElementById('scene-workflow-form').addEventListener('submit', handleSceneWorkflow);
+  document.getElementById('analysis-form').addEventListener('submit', handleAnalysis);
   toggleSceneFields();
 }
 
 boot().catch((error) => {
-  console.error(error);
-  document.body.insertAdjacentHTML('beforeend', `<pre class="card">Failed to load workspace: ${error}</pre>`);
+  document.body.insertAdjacentHTML('beforeend', `<pre class="card">화면 로딩 실패: ${escapeHtml(String(error))}</pre>`);
 });

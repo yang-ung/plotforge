@@ -17,6 +17,13 @@ from plotforge.codex import (
     SceneWorkflowRequest,
 )
 from plotforge.ontology import StoryWorkspace, build_demo_workspace
+from plotforge.workspaces import (
+    WritingTextRequest,
+    analyze_text,
+    build_workspace_registry,
+    list_workspaces,
+    workspace_payload as registry_workspace_payload,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_WORKSPACE_PATH = BASE_DIR / "data" / "demo_workspace.json"
@@ -33,32 +40,13 @@ def create_app(
 
     configured_path = Path(workspace_json_path) if workspace_json_path else _configured_workspace_path()
     service = codex_service or PlotForgeCodexService()
+    use_registry = workspace_json_path is None and os.environ.get("PLOTFORGE_WORKSPACE_JSON") is None
 
     @lru_cache(maxsize=1)
     def load_workspace() -> StoryWorkspace:
         return _load_workspace(configured_path)
 
-    @app.get("/", response_class=HTMLResponse)
-    def index(request: Request):
-        workspace = load_workspace()
-        return templates.TemplateResponse(
-            request,
-            "index.html",
-            {
-                "project_name": "PlotForge",
-                "page_title": "Story Ontology Workspace",
-                "workspace_name": workspace.project.name,
-            },
-        )
-
-    @app.get("/api/health")
-    def health() -> dict[str, str]:
-        workspace = load_workspace()
-        return {"status": "ok", "workspace": workspace.project.name}
-
-    @app.get("/api/workspace")
-    def workspace_payload() -> dict:
-        workspace = load_workspace()
+    def build_workspace_payload(workspace: StoryWorkspace) -> dict:
         return {
             "project": workspace.project.model_dump(),
             "summary": workspace.summary(),
@@ -70,9 +58,56 @@ def create_app(
             "scene_validation_issues": workspace.all_scene_issues(),
         }
 
+    def current_workspace() -> StoryWorkspace:
+        if use_registry:
+            return build_workspace_registry()["royal-mystery"].workspace
+        return load_workspace()
+
+    @app.get("/", response_class=HTMLResponse)
+    def index(request: Request):
+        workspace = current_workspace()
+        return templates.TemplateResponse(
+            request,
+            "index.html",
+            {
+                "project_name": "PlotForge",
+                "page_title": "소설 온톨로지 작업실",
+                "workspace_name": workspace.project.name,
+            },
+        )
+
+    @app.get("/api/health")
+    def health() -> dict[str, str]:
+        workspace = current_workspace()
+        return {"status": "ok", "workspace": workspace.project.name}
+
+    @app.get("/api/workspaces")
+    def workspaces_index() -> dict:
+        return {"workspaces": list_workspaces()}
+
+    @app.get("/api/workspaces/{workspace_id}")
+    def workspace_detail(workspace_id: str) -> dict:
+        try:
+            return registry_workspace_payload(workspace_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace not found") from None
+
+    @app.post("/api/workspaces/{workspace_id}/analyze-text")
+    def analyze_workspace_text(workspace_id: str, request: WritingTextRequest) -> dict:
+        try:
+            return analyze_text(workspace_id, request)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace not found") from None
+
+    @app.get("/api/workspace")
+    def workspace_payload() -> dict:
+        if use_registry:
+            return registry_workspace_payload("royal-mystery")
+        return build_workspace_payload(load_workspace())
+
     @app.get("/api/scenes/{scene_id}/validation")
     def scene_validation(scene_id: str) -> dict:
-        workspace = load_workspace()
+        workspace = current_workspace()
         if scene_id not in workspace.scenes:
             raise HTTPException(status_code=404, detail="scene not found")
         return {"scene_id": scene_id, "issues": workspace.validate_scene(scene_id)}
@@ -83,13 +118,13 @@ def create_app(
 
     @app.post("/api/ai/generate")
     def codex_generate(request: CodexGenerateRequest) -> dict:
-        workspace = load_workspace()
+        workspace = current_workspace()
         result = service.generate(request, workspace=workspace)
         return result.model_dump()
 
     @app.post("/api/ai/workflows/scene")
     def scene_workflow(request: SceneWorkflowRequest) -> dict:
-        workspace = load_workspace()
+        workspace = current_workspace()
         if request.scene_id not in workspace.scenes:
             raise HTTPException(status_code=404, detail="scene not found")
         result = service.generate_scene_workflow(request, workspace=workspace)

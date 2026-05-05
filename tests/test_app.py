@@ -16,7 +16,7 @@ def test_homepage_serves_plotforge_ui() -> None:
 
     assert response.status_code == 200
     assert "PlotForge" in response.text
-    assert "Story Ontology Workspace" in response.text
+    assert "소설 온톨로지 작업실" in response.text
 
 
 def test_workspace_endpoint_returns_demo_entities_scenes_and_issues() -> None:
@@ -24,7 +24,7 @@ def test_workspace_endpoint_returns_demo_entities_scenes_and_issues() -> None:
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["project"]["name"] == "PlotForge Demo"
+    assert payload["project"]["name"] == "왕궁 독살 미스터리"
     assert payload["summary"]["entity_count"] >= 4
     assert payload["summary"]["scene_count"] >= 2
     assert any(scene["id"] == "scene_gate" for scene in payload["scenes"])
@@ -52,14 +52,14 @@ def test_health_endpoint_reports_loaded_workspace() -> None:
     response = client.get("/api/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "workspace": "PlotForge Demo"}
+    assert response.json() == {"status": "ok", "workspace": "왕궁 독살 미스터리"}
 
 
 def test_homepage_includes_multi_agent_scene_workroom_panel() -> None:
     response = client.get("/")
 
     assert response.status_code == 200
-    assert "멀티 에이전트 장면 워크플로우" in response.text
+    assert "다중 에이전트 장면 워크플로우" in response.text
     assert "scene-workflow-form" in response.text
 
 

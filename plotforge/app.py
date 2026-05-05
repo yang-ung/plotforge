@@ -10,7 +10,12 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from plotforge.codex import CodexGenerateRequest, CodexService, PlotForgeCodexService
+from plotforge.codex import (
+    CodexGenerateRequest,
+    CodexService,
+    PlotForgeCodexService,
+    SceneWorkflowRequest,
+)
 from plotforge.ontology import StoryWorkspace, build_demo_workspace
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -80,6 +85,14 @@ def create_app(
     def codex_generate(request: CodexGenerateRequest) -> dict:
         workspace = load_workspace()
         result = service.generate(request, workspace=workspace)
+        return result.model_dump()
+
+    @app.post("/api/ai/workflows/scene")
+    def scene_workflow(request: SceneWorkflowRequest) -> dict:
+        workspace = load_workspace()
+        if request.scene_id not in workspace.scenes:
+            raise HTTPException(status_code=404, detail="scene not found")
+        result = service.generate_scene_workflow(request, workspace=workspace)
         return result.model_dump()
 
     return app

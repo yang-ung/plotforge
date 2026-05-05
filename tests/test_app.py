@@ -55,6 +55,14 @@ def test_health_endpoint_reports_loaded_workspace() -> None:
     assert response.json() == {"status": "ok", "workspace": "PlotForge Demo"}
 
 
+def test_homepage_includes_multi_agent_scene_workroom_panel() -> None:
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert "멀티 에이전트 장면 워크플로우" in response.text
+    assert "scene-workflow-form" in response.text
+
+
 def test_create_app_can_load_workspace_from_json_file(tmp_path) -> None:
     workspace = build_demo_workspace()
     payload = workspace.model_dump(mode="json")

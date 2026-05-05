@@ -110,22 +110,35 @@ function renderCodexStatus(status) {
 }
 
 function populateModelOptions(status) {
-  const select = document.getElementById('model');
   const models = status.available_models?.length ? status.available_models : [status.default_model || 'gpt-5.5'];
-  select.innerHTML = models.map(model => `<option value="${model}">${model}</option>`).join('');
+  const markup = models.map(model => `<option value="${model}">${model}</option>`).join('');
+
+  const generateSelect = document.getElementById('model');
+  const workflowSelect = document.getElementById('workflow-model');
+  generateSelect.innerHTML = markup;
+  workflowSelect.innerHTML = markup;
+
   if (status.default_model) {
-    select.value = status.default_model;
+    generateSelect.value = status.default_model;
+    workflowSelect.value = status.default_model;
   }
 }
 
 function initializeSceneDefaults(payload) {
   const scenes = payload.scenes || [];
+  const workflowSceneSelect = document.getElementById('workflow-scene-id');
+  workflowSceneSelect.innerHTML = scenes
+    .map(scene => `<option value="${scene.id}">chapter ${scene.chapter} · ${scene.id} · ${scene.goal}</option>`)
+    .join('');
+
   if (!scenes.length) {
     return;
   }
+
   const latestScene = [...scenes].sort((a, b) => b.chapter - a.chapter)[0];
   document.getElementById('chapter').value = latestScene.chapter;
   document.getElementById('pov_character_id').value = latestScene.pov_character_id;
+  workflowSceneSelect.value = latestScene.id;
 }
 
 function toggleSceneFields() {
@@ -145,10 +158,10 @@ function renderGenerationResult(payload) {
         <span class="badge">설정 초안</span>
         <h3>${item.title}</h3>
         <p>${item.premise}</p>
-        <div class="list-block"><strong>세계 규칙</strong><ul>${item.world_rules.map(v => `<li>${v}</li>`).join('')}</ul></div>
-        <div class="list-block"><strong>세력</strong><ul>${item.factions.map(v => `<li>${v}</li>`).join('')}</ul></div>
-        <div class="list-block"><strong>장소</strong><ul>${item.places.map(v => `<li>${v}</li>`).join('')}</ul></div>
-        <div class="list-block"><strong>갈등 씨앗</strong><ul>${item.plot_hooks.map(v => `<li>${v}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>세계 규칙</strong><ul>${item.world_rules.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>세력</strong><ul>${item.factions.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>장소</strong><ul>${item.places.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>갈등 씨앗</strong><ul>${item.plot_hooks.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
       </div>
       <details class="card"><summary>원본 JSON 응답</summary><pre>${escapeHtml(payload.raw_text)}</pre></details>
     `;
@@ -160,19 +173,77 @@ function renderGenerationResult(payload) {
     resultNode.innerHTML = `
       <div class="card">
         <span class="badge">장면 초안</span>
-        <h3>${item.title}</h3>
-        <p class="muted">${item.summary}</p>
-        <div class="prose-block">${escapeHtml(item.draft).replaceAll('\n', '<br />')}</div>
-        <div class="list-block"><strong>연속성 메모</strong><ul>${item.continuity_notes.map(v => `<li>${v}</li>`).join('')}</ul></div>
-        <div class="list-block"><strong>추천 revealed facts</strong><ul>${item.suggested_revealed_facts.map(v => `<li>${v}</li>`).join('')}</ul></div>
+        <h3>${escapeHtml(item.title)}</h3>
+        <p class="muted">${escapeHtml(item.summary)}</p>
+        <div class="prose-block">${formatMultiline(item.draft)}</div>
+        <div class="list-block"><strong>연속성 메모</strong><ul>${item.continuity_notes.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>추천 revealed facts</strong><ul>${item.suggested_revealed_facts.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
       </div>
       <details class="card"><summary>원본 JSON 응답</summary><pre>${escapeHtml(payload.raw_text)}</pre></details>
     `;
   }
 }
 
+function renderWorkflowResult(payload) {
+  const resultNode = document.getElementById('workflow-result');
+  const metaNode = document.getElementById('workflow-meta');
+  metaNode.textContent = `scene: ${payload.scene_id} · model: ${payload.model}`;
+
+  resultNode.innerHTML = `
+    <div class="workflow-grid">
+      <div class="card workflow-card">
+        <div class="workflow-head">
+          <span class="badge">Planner</span>
+          <strong>장면 계획</strong>
+        </div>
+        <p>${escapeHtml(payload.plan.objective)}</p>
+        <div class="list-block"><strong>비트</strong><ul>${payload.plan.beats.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>반드시 넣을 것</strong><ul>${payload.plan.must_include.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>연속성 주의</strong><ul>${payload.plan.continuity_watchouts.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+      </div>
+
+      <div class="card workflow-card">
+        <div class="workflow-head">
+          <span class="badge">Writer</span>
+          <strong>장면 초안</strong>
+        </div>
+        <h3>${escapeHtml(payload.draft.title)}</h3>
+        <p class="muted">${escapeHtml(payload.draft.summary)}</p>
+        <div class="prose-block">${formatMultiline(payload.draft.draft)}</div>
+        <div class="list-block"><strong>연속성 메모</strong><ul>${payload.draft.continuity_notes.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>추천 revealed facts</strong><ul>${payload.draft.suggested_revealed_facts.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+      </div>
+
+      <div class="card workflow-card ${payload.review.verdict === 'approved' ? 'success-border' : 'issue'}">
+        <div class="workflow-head">
+          <span class="badge">Critic</span>
+          <strong>검토 결과</strong>
+          <span class="verdict-pill ${payload.review.verdict === 'approved' ? 'ok' : 'warn'}">${escapeHtml(payload.review.verdict)}</span>
+        </div>
+        <div class="list-block"><strong>강점</strong><ul>${payload.review.strengths.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>수정 제안</strong><ul>${payload.review.revision_notes.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>Validator 이슈</strong>${renderValidationIssuesList(payload.review.validation_issues)}</div>
+      </div>
+    </div>
+    <details class="card"><summary>Planner raw</summary><pre>${escapeHtml(payload.raw_plan_text)}</pre></details>
+    <details class="card"><summary>Writer raw</summary><pre>${escapeHtml(payload.raw_draft_text)}</pre></details>
+    <details class="card"><summary>Critic raw</summary><pre>${escapeHtml(payload.raw_review_text)}</pre></details>
+  `;
+}
+
+function renderValidationIssuesList(issues) {
+  if (!issues?.length) {
+    return '<p class="muted">추가 validator 이슈 없음</p>';
+  }
+  return `<ul>${issues.map(issue => `<li>${escapeHtml(issue.code)} · scene=${escapeHtml(issue.scene_id)}${issue.fact ? ` · fact=${escapeHtml(issue.fact)}` : ''}</li>`).join('')}</ul>`;
+}
+
+function formatMultiline(value) {
+  return escapeHtml(value).replaceAll('\n', '<br />');
+}
+
 function escapeHtml(value) {
-  return value
+  return String(value)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
@@ -220,10 +291,47 @@ async function handleGenerate(event) {
   }
 }
 
+async function handleSceneWorkflow(event) {
+  event.preventDefault();
+  const button = document.getElementById('workflow-button');
+  const resultNode = document.getElementById('workflow-result');
+  const metaNode = document.getElementById('workflow-meta');
+  const payload = {
+    scene_id: document.getElementById('workflow-scene-id').value,
+    model: document.getElementById('workflow-model').value || undefined,
+    prompt: document.getElementById('workflow-prompt').value,
+  };
+
+  button.disabled = true;
+  button.textContent = '워크플로우 실행 중…';
+  metaNode.textContent = '';
+  resultNode.innerHTML = '<div class="card">Planner와 Writer, Critic이 장면을 협업 중입니다…</div>';
+
+  try {
+    const response = await fetch('/api/ai/workflows/scene', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.detail || JSON.stringify(data));
+    }
+    renderWorkflowResult(data);
+  } catch (error) {
+    console.error(error);
+    resultNode.innerHTML = `<div class="card issue">워크플로우 실패: ${escapeHtml(String(error))}</div>`;
+  } finally {
+    button.disabled = false;
+    button.textContent = '워크플로우 실행';
+  }
+}
+
 async function boot() {
   await Promise.all([loadWorkspace(), loadCodexStatus()]);
   document.getElementById('mode').addEventListener('change', toggleSceneFields);
   document.getElementById('generator-form').addEventListener('submit', handleGenerate);
+  document.getElementById('scene-workflow-form').addEventListener('submit', handleSceneWorkflow);
   toggleSceneFields();
 }
 

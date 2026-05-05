@@ -78,6 +78,37 @@
         </div>
       </section>
 
+      <section class="panel ai-panel">
+        <div class="section-head">
+          <div>
+            <h2>멀티 에이전트 장면 워크플로우</h2>
+            <p class="muted">InkOS의 계획→집필→비평 흐름을 참고해 Planner, Writer, Critic/Validator가 한 장면을 협업합니다.</p>
+          </div>
+          <div class="status-pill">Planner → Writer → Critic</div>
+        </div>
+        <div class="generator-grid">
+          <form id="scene-workflow-form" class="generator-form">
+            <label>
+              대상 장면
+              <select id="workflow-scene-id" name="scene_id"></select>
+            </label>
+            <label>
+              모델
+              <select id="workflow-model" name="model"></select>
+            </label>
+            <label>
+              추가 집필 지시
+              <textarea id="workflow-prompt" name="prompt" rows="8" placeholder="예: 아린의 죄책감과 시온의 동요를 더 강하게 드러내고, 반전의 씨앗을 마지막 문단에 남겨줘."></textarea>
+            </label>
+            <button id="workflow-button" type="submit">워크플로우 실행</button>
+          </form>
+          <div>
+            <div id="workflow-meta" class="muted"></div>
+            <div id="workflow-result" class="stack"></div>
+          </div>
+        </div>
+      </section>
+
       <section class="panel two-column">
         <div>
           <h2>Entities</h2>

@@ -12,8 +12,12 @@ from plotforge.codex import (
     GeneratedScene,
     GeneratedSetting,
     PlotForgeCodexService,
+    ScenePlan,
+    SceneReview,
+    SceneWorkflowResult,
     extract_json_object,
 )
+
 
 class StubCodexService:
     def status(self) -> CodexStatus:
@@ -53,6 +57,42 @@ class StubCodexService:
                 continuity_notes=["시온은 5장 이후 사망 이벤트와 충돌하지 않도록 시점을 조정한다."],
                 suggested_revealed_facts=["왕은 독살되었다"],
             ),
+        )
+
+    def generate_scene_workflow(self, request, *, workspace):
+        return SceneWorkflowResult(
+            scene_id=request.scene_id,
+            model="gpt-test",
+            plan=ScenePlan(
+                objective="아린이 시온을 압박해 독살 정황을 끌어낸다.",
+                beats=["북문 도착", "압박", "흔들리는 증언"],
+                must_include=["비", "죄책감", "독살 암시"],
+                continuity_watchouts=["시온은 chapter 5 이후 사망한다."],
+            ),
+            draft=GeneratedScene(
+                title="북문에서의 추궁",
+                summary="아린이 북문에서 시온의 죄책감을 흔든다.",
+                draft="나는 젖은 망토를 움켜쥔 채 시온에게 한 걸음 다가섰다.",
+                continuity_notes=["시온은 아직 살아 있어야 한다."],
+                suggested_revealed_facts=["왕은 독살되었다"],
+            ),
+            review=SceneReview(
+                verdict="revise",
+                strengths=["긴장감 있는 대면 구도"],
+                revision_notes=["아린의 내적 독백을 조금 더 늘린다."],
+                validation_issues=[
+                    {
+                        "code": "pov_knowledge_leak",
+                        "scene_id": request.scene_id,
+                        "entity_id": "char_arin",
+                        "fact": "아린은 왕의 사생아다",
+                        "chapter": 4,
+                    }
+                ],
+            ),
+            raw_plan_text="planner raw",
+            raw_draft_text="writer raw",
+            raw_review_text="critic raw",
         )
 
 
@@ -118,6 +158,46 @@ def test_generate_scene_endpoint_returns_structured_scene_draft() -> None:
     assert payload["setting"] is None
 
 
+def test_generate_scene_workflow_endpoint_returns_multi_agent_payload() -> None:
+    app = create_app(codex_service=StubCodexService())
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/ai/workflows/scene",
+        json={
+            "scene_id": "scene_gate",
+            "prompt": "아린의 죄책감과 시온의 동요를 더 강하게 드러내줘.",
+            "model": "gpt-test",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["scene_id"] == "scene_gate"
+    assert payload["model"] == "gpt-test"
+    assert payload["plan"]["objective"]
+    assert payload["plan"]["beats"]
+    assert payload["draft"]["draft"]
+    assert payload["review"]["verdict"] == "revise"
+    assert payload["review"]["validation_issues"][0]["code"] == "pov_knowledge_leak"
+
+
+def test_generate_scene_workflow_requires_known_scene() -> None:
+    app = create_app(codex_service=StubCodexService())
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/ai/workflows/scene",
+        json={
+            "scene_id": "missing-scene",
+            "prompt": "이 장면을 개선해줘.",
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "scene not found"
+
+
 def test_generate_scene_requires_chapter_and_pov_character() -> None:
     app = create_app(codex_service=StubCodexService())
     client = TestClient(app)
@@ -155,7 +235,7 @@ def test_codex_status_can_fall_back_to_auth_json_without_hermes_module(tmp_path,
                     "openai-codex": [
                         {
                             "source": "fixture-auth-json",
-                            "access_token": "test-token",
+                            "access_token": "***",
                             "base_url": "https://chatgpt.com/backend-api/codex",
                         }
                     ]

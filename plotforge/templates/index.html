@@ -124,6 +124,37 @@
         </div>
       </section>
 
+      <section class="panel ai-panel">
+        <div class="section-head">
+          <div>
+            <h2>시장 조사 기반 집필 시퀀스</h2>
+            <p class="muted">시장 조사 에이전트가 독자·장르 메타데이터를 확보하고, 온톨로지 기반 집필 에이전트가 원고를 쓴 뒤, 편집자 에이전트가 퇴고 방향과 온톨로지 업데이트 후보를 정리합니다.</p>
+          </div>
+          <div class="status-pill">시장 조사 → 집필 전략 → 온톨로지 기반 집필 → 편집/업데이트</div>
+        </div>
+        <div class="generator-grid">
+          <form id="market-workflow-form" class="generator-form">
+            <label>
+              대상 회차
+              <select id="market-episode-id" name="episode_id"></select>
+            </label>
+            <label>
+              모델
+              <select id="market-workflow-model" name="model"></select>
+            </label>
+            <label>
+              조사/집필 지시
+              <textarea id="market-workflow-prompt" name="prompt" rows="8" placeholder="예: 2화의 후킹을 강화하되, 아린이 혈통 비밀을 너무 빨리 확신하지 않도록 개정해줘."></textarea>
+            </label>
+            <button id="market-workflow-button" type="submit">시퀀스 실행</button>
+          </form>
+          <div>
+            <div id="market-workflow-meta" class="muted"></div>
+            <div id="market-workflow-result" class="stack"></div>
+          </div>
+        </div>
+      </section>
+
       <section class="panel graph-panel">
         <div class="section-head">
           <div>

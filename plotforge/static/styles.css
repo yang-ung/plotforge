@@ -78,6 +78,12 @@ h2 { margin-top: 0; letter-spacing: -0.3px; }
 .issue { border-left: 4px solid var(--danger); }
 .muted { color: var(--muted); }
 .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.workflow-card { min-height: 220px; }
+.sequence-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.sequence-strip span { border: 1px solid rgba(34,211,238,0.22); background: rgba(34,211,238,0.08); color: #dffbff; border-radius: 999px; padding: 7px 11px; font-size: 13px; }
+.market-workflow-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.issue-soft { border-color: rgba(251,191,36,0.35); }
+.workflow-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .status-pill { border-radius: 999px; padding: 8px 12px; font-size: 13px; background: rgba(255,255,255,0.04); border: 1px solid var(--border); white-space: nowrap; }
 .status-pill.ok { background: rgba(52, 211, 153, 0.14); color: var(--success); }
 .status-pill.error { background: rgba(251, 113, 133, 0.14); color: var(--danger); }

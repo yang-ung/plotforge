@@ -87,6 +87,8 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "시간축" in combined
     assert "유효 구간" in combined
     assert "변화 분석" in combined
+    assert "시장 조사 기반 집필 시퀀스" in combined
+    assert "시장 조사 → 집필 전략 → 온톨로지 기반 집필 → 편집/업데이트" in combined
     assert 'id="entities"' not in html
     assert 'id="relations"' not in html
     assert 'id="knowledge"' not in html

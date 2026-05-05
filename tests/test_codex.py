@@ -14,6 +14,7 @@ from plotforge.codex import (
     PlotForgeCodexService,
     ScenePlan,
     SceneReview,
+    MarketWritingWorkflowResult,
     SceneWorkflowResult,
     extract_json_object,
 )
@@ -93,6 +94,45 @@ class StubCodexService:
             raw_plan_text="planner raw",
             raw_draft_text="writer raw",
             raw_review_text="critic raw",
+        )
+
+    def generate_market_writing_workflow(self, request, *, workspace):
+        return MarketWritingWorkflowResult(
+            workspace_id="royal-mystery",
+            model="gpt-test",
+            market_research={
+                "target_readers": ["궁정 암투를 좋아하는 성인 판타지 독자"],
+                "comparable_patterns": ["독살 사건으로 시작해 혈통 비밀로 확장"],
+                "reader_promises": ["매 회차 말미에 의심 대상을 하나씩 갱신"],
+                "avoid_cliches": ["예언으로 모든 진실을 설명하지 않기"],
+                "positioning": "온톨로지 검증으로 복선 누수를 줄이는 궁정 미스터리",
+            },
+            writing_strategy={
+                "episode_goal": "2화에서 시온의 동요와 독살 단서를 강화한다.",
+                "hook": "마지막 문장에 왕의 혈통 단서가 남는다.",
+                "ontology_focus": ["아린", "시온", "왕은 독살되었다"],
+                "beats": ["추궁", "회피", "단서 노출"],
+            },
+            draft={
+                "title": "북문 아래의 추궁",
+                "summary": "시장 조사 메타데이터와 온톨로지 제약을 반영한 2화 개정 초안",
+                "draft": "북문 아래에서 아린은 시온의 침묵을 독살의 증거처럼 바라보았다.",
+                "continuity_notes": ["아린은 아직 혈통 비밀을 확신하지 못한다."],
+                "suggested_revealed_facts": ["왕은 독살되었다"],
+            },
+            editorial_update={
+                "revision_direction": "후킹 문장을 강화하고 지식 공개 시점을 6장 이후로 유지한다.",
+                "ontology_changes": [
+                    {"kind": "modify", "target": "know_poisoned_king", "detail": "독자 공개는 유지하되 아린의 확신은 지연"}
+                ],
+                "line_edits": ["첫 문단의 설명을 행동으로 전환"],
+                "validation_issues": [],
+            },
+            sequence=["시장 조사", "집필 전략", "온톨로지 기반 집필", "편집/온톨로지 업데이트"],
+            raw_market_text="market raw",
+            raw_strategy_text="strategy raw",
+            raw_draft_text="draft raw",
+            raw_editor_text="editor raw",
         )
 
 
@@ -197,6 +237,29 @@ def test_generate_scene_workflow_requires_known_scene() -> None:
 
     assert response.status_code == 404
     assert response.json()["detail"] == "scene not found"
+
+
+def test_generate_market_writing_workflow_returns_research_to_editor_sequence() -> None:
+    app = create_app(codex_service=StubCodexService())
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/ai/workflows/market-writing",
+        json={
+            "workspace_id": "royal-mystery",
+            "episode_id": "episode_royal_02",
+            "prompt": "시장 조사 메타데이터를 확보한 뒤 2화를 개정하고 온톨로지 업데이트까지 제안해줘.",
+            "model": "gpt-test",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["sequence"] == ["시장 조사", "집필 전략", "온톨로지 기반 집필", "편집/온톨로지 업데이트"]
+    assert payload["market_research"]["target_readers"]
+    assert payload["writing_strategy"]["ontology_focus"]
+    assert "북문" in payload["draft"]["draft"]
+    assert payload["editorial_update"]["ontology_changes"][0]["kind"] == "modify"
 
 
 class WorkflowModelService(PlotForgeCodexService):

@@ -13,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 from plotforge.codex import (
     CodexGenerateRequest,
     CodexService,
+    MarketWritingWorkflowRequest,
     PlotForgeCodexService,
     SceneWorkflowRequest,
 )
@@ -128,6 +129,21 @@ def create_app(
         if request.scene_id not in workspace.scenes:
             raise HTTPException(status_code=404, detail="scene not found")
         result = service.generate_scene_workflow(request, workspace=workspace)
+        return result.model_dump()
+
+    @app.post("/api/ai/workflows/market-writing")
+    def market_writing_workflow(request: MarketWritingWorkflowRequest) -> dict:
+        if use_registry:
+            registry = build_workspace_registry()
+            if request.workspace_id not in registry:
+                raise HTTPException(status_code=404, detail="workspace not found")
+            workspace = registry[request.workspace_id].workspace
+            writings = registry_workspace_payload(request.workspace_id).get("writings", [])
+            if not any(item.get("id") == request.episode_id for item in writings):
+                raise HTTPException(status_code=404, detail="episode not found")
+        else:
+            workspace = current_workspace()
+        result = service.generate_market_writing_workflow(request, workspace=workspace)
         return result.model_dump()
 
     return app

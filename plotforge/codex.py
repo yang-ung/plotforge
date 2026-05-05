@@ -57,6 +57,35 @@ class SceneReview(BaseModel):
     validation_issues: list[dict[str, str | int]] = Field(default_factory=list)
 
 
+class MarketWritingWorkflowRequest(BaseModel):
+    workspace_id: str = Field(default="royal-mystery", min_length=1)
+    episode_id: str = Field(min_length=1)
+    prompt: str = Field(min_length=1)
+    model: str | None = None
+
+
+class MarketResearchMetadata(BaseModel):
+    target_readers: list[str] = Field(default_factory=list)
+    comparable_patterns: list[str] = Field(default_factory=list)
+    reader_promises: list[str] = Field(default_factory=list)
+    avoid_cliches: list[str] = Field(default_factory=list)
+    positioning: str
+
+
+class WritingStrategy(BaseModel):
+    episode_goal: str
+    hook: str
+    ontology_focus: list[str] = Field(default_factory=list)
+    beats: list[str] = Field(default_factory=list)
+
+
+class EditorialUpdate(BaseModel):
+    revision_direction: str
+    ontology_changes: list[dict[str, str]] = Field(default_factory=list)
+    line_edits: list[str] = Field(default_factory=list)
+    validation_issues: list[dict[str, str | int]] = Field(default_factory=list)
+
+
 CodexSettingDraft = GeneratedSetting
 CodexSceneDraft = GeneratedScene
 
@@ -105,6 +134,20 @@ class SceneWorkflowResult(BaseModel):
     raw_review_text: str
 
 
+class MarketWritingWorkflowResult(BaseModel):
+    workspace_id: str
+    model: str
+    market_research: MarketResearchMetadata
+    writing_strategy: WritingStrategy
+    draft: GeneratedScene
+    editorial_update: EditorialUpdate
+    sequence: list[str] = Field(default_factory=list)
+    raw_market_text: str
+    raw_strategy_text: str
+    raw_draft_text: str
+    raw_editor_text: str
+
+
 class CodexService(Protocol):
     def status(self) -> CodexStatus: ...
 
@@ -113,6 +156,10 @@ class CodexService(Protocol):
     def generate_scene_workflow(
         self, request: SceneWorkflowRequest, *, workspace: StoryWorkspace
     ) -> SceneWorkflowResult: ...
+
+    def generate_market_writing_workflow(
+        self, request: MarketWritingWorkflowRequest, *, workspace: StoryWorkspace
+    ) -> MarketWritingWorkflowResult: ...
 
 
 def extract_json_object(raw_text: str) -> dict[str, Any]:
@@ -226,6 +273,68 @@ class PlotForgeCodexService:
             raw_plan_text=raw_plan_text,
             raw_draft_text=raw_draft_text,
             raw_review_text=raw_review_text,
+        )
+
+    def generate_market_writing_workflow(
+        self, request: MarketWritingWorkflowRequest, *, workspace: StoryWorkspace
+    ) -> MarketWritingWorkflowResult:
+        runtime = self._get_runtime()
+        models = self._get_models(str(runtime.get("api_key", "")))
+        model = self._resolve_workflow_model(request.model, models=models)
+
+        raw_market_text = self._request_text(
+            base_url=str(runtime["base_url"]),
+            api_key=str(runtime["api_key"]),
+            model=model,
+            instructions=self._build_instructions("market_research"),
+            user_prompt=self._build_market_research_prompt(request, workspace),
+        )
+        market_research = MarketResearchMetadata.model_validate(extract_json_object(raw_market_text))
+
+        raw_strategy_text = self._request_text(
+            base_url=str(runtime["base_url"]),
+            api_key=str(runtime["api_key"]),
+            model=model,
+            instructions=self._build_instructions("writing_strategy"),
+            user_prompt=self._build_writing_strategy_prompt(request, workspace, market_research),
+        )
+        writing_strategy = WritingStrategy.model_validate(extract_json_object(raw_strategy_text))
+
+        raw_draft_text = self._request_text(
+            base_url=str(runtime["base_url"]),
+            api_key=str(runtime["api_key"]),
+            model=model,
+            instructions=self._build_instructions("ontology_writer"),
+            user_prompt=self._build_market_draft_prompt(request, workspace, market_research, writing_strategy),
+        )
+        draft = GeneratedScene.model_validate(extract_json_object(raw_draft_text))
+
+        validation_issues = workspace.all_scene_issues()
+        raw_editor_text = self._request_text(
+            base_url=str(runtime["base_url"]),
+            api_key=str(runtime["api_key"]),
+            model=model,
+            instructions=self._build_instructions("editorial_update"),
+            user_prompt=self._build_editorial_update_prompt(
+                request, workspace, market_research, writing_strategy, draft, validation_issues
+            ),
+        )
+        editor_payload = extract_json_object(raw_editor_text)
+        editor_payload.setdefault("validation_issues", validation_issues)
+        editorial_update = EditorialUpdate.model_validate(editor_payload)
+
+        return MarketWritingWorkflowResult(
+            workspace_id=request.workspace_id,
+            model=model,
+            market_research=market_research,
+            writing_strategy=writing_strategy,
+            draft=draft,
+            editorial_update=editorial_update,
+            sequence=["시장 조사", "집필 전략", "온톨로지 기반 집필", "편집/온톨로지 업데이트"],
+            raw_market_text=raw_market_text,
+            raw_strategy_text=raw_strategy_text,
+            raw_draft_text=raw_draft_text,
+            raw_editor_text=raw_editor_text,
         )
 
     def _get_runtime(self) -> dict[str, Any]:
@@ -350,6 +459,27 @@ class PlotForgeCodexService:
                 "Review the scene draft, highlight strengths, and propose revisions. "
                 'Do not repeat raw validation payloads outside JSON. Use schema: {"verdict": str, "strengths": [str], "revision_notes": [str], "validation_issues": [object]}.'
             )
+        if mode == "market_research":
+            return (
+                f"{base} You are the Market Research agent. Capture metadata for a fiction project before drafting: "
+                "target readers, comparable genre patterns, reader promises, cliches to avoid, and positioning. "
+                '{"target_readers": [str], "comparable_patterns": [str], "reader_promises": [str], "avoid_cliches": [str], "positioning": str}.'
+            )
+        if mode == "writing_strategy":
+            return (
+                f"{base} You are the Writing Strategy agent. Convert market metadata into an episode writing plan that can be checked against ontology. "
+                '{"episode_goal": str, "hook": str, "ontology_focus": [str], "beats": [str]}.'
+            )
+        if mode == "ontology_writer":
+            return (
+                f"{base} You are the Ontology-based Writer agent. Draft Korean manuscript using market metadata, strategy, and PlotForge ontology constraints. "
+                '{"title": str, "summary": str, "draft": str, "continuity_notes": [str], "suggested_revealed_facts": [str]}.'
+            )
+        if mode == "editorial_update":
+            return (
+                f"{base} You are the Editor agent. Revise intent, propose ontology updates, line edits, and include validation issues. "
+                '{"revision_direction": str, "ontology_changes": [{"kind": str, "target": str, "detail": str}], "line_edits": [str], "validation_issues": [object]}.'
+            )
         raise ValueError(f"Unsupported mode: {mode}")
 
     def _build_user_prompt(self, request: CodexGenerateRequest, workspace: StoryWorkspace) -> str:
@@ -443,6 +573,69 @@ class PlotForgeCodexService:
                 f"local validator issues: {json.dumps(validation_issues, ensure_ascii=False)}",
                 f"사용자 추가 지시: {request.prompt}",
                 "비평가로서 강점과 수정 포인트를 짧고 날카롭게 정리해줘.",
+            ]
+        )
+
+    def _build_market_research_prompt(self, request: MarketWritingWorkflowRequest, workspace: StoryWorkspace) -> str:
+        return "\n".join(
+            [
+                self._workspace_overview(workspace),
+                f"워크스페이스 ID: {request.workspace_id}",
+                f"대상 회차/원고 ID: {request.episode_id}",
+                f"사용자 목표: {request.prompt}",
+                "실제 웹 검색이 아니라 현재 작품 정보와 장르 관습을 바탕으로 집필용 시장 메타데이터를 추론해줘.",
+            ]
+        )
+
+    def _build_writing_strategy_prompt(
+        self, request: MarketWritingWorkflowRequest, workspace: StoryWorkspace, market_research: MarketResearchMetadata
+    ) -> str:
+        return "\n".join(
+            [
+                self._workspace_overview(workspace),
+                f"대상 회차/원고 ID: {request.episode_id}",
+                f"시장 조사 메타데이터: {market_research.model_dump_json()}",
+                f"사용자 목표: {request.prompt}",
+                "시장 메타데이터를 온톨로지 기반 집필 전략으로 변환해줘.",
+            ]
+        )
+
+    def _build_market_draft_prompt(
+        self,
+        request: MarketWritingWorkflowRequest,
+        workspace: StoryWorkspace,
+        market_research: MarketResearchMetadata,
+        writing_strategy: WritingStrategy,
+    ) -> str:
+        return "\n".join(
+            [
+                self._workspace_overview(workspace),
+                f"대상 회차/원고 ID: {request.episode_id}",
+                f"시장 조사 메타데이터: {market_research.model_dump_json()}",
+                f"집필 전략: {writing_strategy.model_dump_json()}",
+                f"사용자 목표: {request.prompt}",
+                "장르/독자 약속과 온톨로지 제약을 함께 만족하는 한국어 원고 초안을 작성해줘.",
+            ]
+        )
+
+    def _build_editorial_update_prompt(
+        self,
+        request: MarketWritingWorkflowRequest,
+        workspace: StoryWorkspace,
+        market_research: MarketResearchMetadata,
+        writing_strategy: WritingStrategy,
+        draft: GeneratedScene,
+        validation_issues: list[dict[str, str | int]],
+    ) -> str:
+        return "\n".join(
+            [
+                self._workspace_overview(workspace),
+                f"대상 회차/원고 ID: {request.episode_id}",
+                f"시장 조사 메타데이터: {market_research.model_dump_json()}",
+                f"집필 전략: {writing_strategy.model_dump_json()}",
+                f"초안: {draft.model_dump_json()}",
+                f"현재 온톨로지 검증 이슈: {json.dumps(validation_issues, ensure_ascii=False)}",
+                "편집자로서 퇴고 방향, 라인 수정, 온톨로지 업데이트 후보를 제안해줘. 실제 DB 변경이 아니라 제안 목록으로만 반환해줘.",
             ]
         )
 

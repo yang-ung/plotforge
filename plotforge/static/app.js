@@ -401,6 +401,8 @@ function renderWritings(writings) {
       selectedWritingId = button.dataset.writingId;
       const writing = sorted.find(item => item.id === selectedWritingId);
       syncGraphToWriting(writing);
+      const marketEpisodeSelect = document.getElementById('market-episode-id');
+      if (marketEpisodeSelect) marketEpisodeSelect.value = selectedWritingId;
       renderWritings(sorted);
       renderGraph(workspacePayload.graph);
     });
@@ -514,10 +516,14 @@ function populateModelOptions(status) {
   const markup = models.map(model => `<option value="${model}">${model}</option>`).join('');
   const generateSelect = document.getElementById('model');
   const workflowSelect = document.getElementById('workflow-model');
+  const marketWorkflowSelect = document.getElementById('market-workflow-model');
   generateSelect.innerHTML = markup;
   workflowSelect.innerHTML = markup;
+  marketWorkflowSelect.innerHTML = markup;
   if (status.default_model) generateSelect.value = status.default_model;
-  workflowSelect.value = models.includes('gpt-5.4-mini') ? 'gpt-5.4-mini' : (status.default_model || models[0]);
+  const workflowDefault = models.includes('gpt-5.4-mini') ? 'gpt-5.4-mini' : (status.default_model || models[0]);
+  workflowSelect.value = workflowDefault;
+  marketWorkflowSelect.value = workflowDefault;
 }
 
 function initializeSceneDefaults(payload) {
@@ -531,6 +537,15 @@ function initializeSceneDefaults(payload) {
   document.getElementById('chapter').value = latestScene.chapter;
   document.getElementById('pov_character_id').value = latestScene.pov_character_id;
   workflowSceneSelect.value = latestScene.id;
+
+  const writings = payload.writings || [];
+  const marketEpisodeSelect = document.getElementById('market-episode-id');
+  marketEpisodeSelect.innerHTML = writings
+    .map(writing => `<option value="${writing.id}">${writing.episode ?? writing.chapter}화 · ${escapeHtml(writing.title.replace(/^\d+화 · /, ''))}</option>`)
+    .join('');
+  if (writings.length) {
+    marketEpisodeSelect.value = selectedWritingId || writings[writings.length - 1].id;
+  }
 }
 
 function toggleSceneFields() {
@@ -613,6 +628,50 @@ function renderWorkflowResult(payload) {
   `;
 }
 
+
+function renderMarketWorkflowResult(payload) {
+  const resultNode = document.getElementById('market-workflow-result');
+  const episodeLabel = document.getElementById('market-episode-id')?.selectedOptions?.[0]?.textContent || payload.workspace_id;
+  document.getElementById('market-workflow-meta').textContent = `${episodeLabel} · 사용 모델: ${payload.model}`;
+  resultNode.innerHTML = `
+    <div class="sequence-strip">${payload.sequence.map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
+    <div class="workflow-grid market-workflow-grid">
+      <div class="card workflow-card">
+        <div class="workflow-head"><span class="badge">시장 조사</span><strong>독자·장르 메타데이터</strong></div>
+        <p>${escapeHtml(payload.market_research.positioning)}</p>
+        <div class="list-block"><strong>타깃 독자</strong><ul>${payload.market_research.target_readers.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>유사작/장르 패턴</strong><ul>${payload.market_research.comparable_patterns.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>피해야 할 클리셰</strong><ul>${payload.market_research.avoid_cliches.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+      </div>
+      <div class="card workflow-card">
+        <div class="workflow-head"><span class="badge">집필 전략</span><strong>회차 목표와 후킹</strong></div>
+        <p>${escapeHtml(payload.writing_strategy.episode_goal)}</p>
+        <p class="muted">후킹: ${escapeHtml(payload.writing_strategy.hook)}</p>
+        <div class="list-block"><strong>온톨로지 초점</strong><ul>${payload.writing_strategy.ontology_focus.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>비트</strong><ul>${payload.writing_strategy.beats.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+      </div>
+      <div class="card workflow-card">
+        <div class="workflow-head"><span class="badge">온톨로지 기반 집필</span><strong>원고 초안</strong></div>
+        <h3>${escapeHtml(payload.draft.title)}</h3>
+        <p class="muted">${escapeHtml(payload.draft.summary)}</p>
+        <div class="prose-block">${formatMultiline(payload.draft.draft)}</div>
+        <div class="list-block"><strong>연속성 메모</strong><ul>${payload.draft.continuity_notes.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+      </div>
+      <div class="card workflow-card issue-soft">
+        <div class="workflow-head"><span class="badge">편집자</span><strong>퇴고와 온톨로지 업데이트</strong></div>
+        <p>${escapeHtml(payload.editorial_update.revision_direction)}</p>
+        <div class="list-block"><strong>온톨로지 업데이트 후보</strong><ul>${payload.editorial_update.ontology_changes.map(v => `<li>${escapeHtml(v.kind)} · ${escapeHtml(v.target)} — ${escapeHtml(v.detail)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>라인 수정</strong><ul>${payload.editorial_update.line_edits.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>검증 이슈</strong>${renderValidationIssuesList(payload.editorial_update.validation_issues)}</div>
+      </div>
+    </div>
+    <details class="card"><summary>시장 조사 원문</summary><pre>${escapeHtml(payload.raw_market_text)}</pre></details>
+    <details class="card"><summary>집필 전략 원문</summary><pre>${escapeHtml(payload.raw_strategy_text)}</pre></details>
+    <details class="card"><summary>집필 원문</summary><pre>${escapeHtml(payload.raw_draft_text)}</pre></details>
+    <details class="card"><summary>편집 원문</summary><pre>${escapeHtml(payload.raw_editor_text)}</pre></details>
+  `;
+}
+
 function renderValidationIssuesList(issues) {
   if (!issues?.length) return '<p class="muted">추가 검증 이슈 없음</p>';
   return `<ul>${issues.map(issue => `<li>${escapeHtml(issue.label || issue.code)} · 장면=${escapeHtml(sceneDisplayName(issue.scene_id))}${issue.fact ? ` · 사실=${escapeHtml(issue.fact)}` : ''}</li>`).join('')}</ul>`;
@@ -686,6 +745,34 @@ async function handleSceneWorkflow(event) {
   }
 }
 
+
+async function handleMarketWorkflow(event) {
+  event.preventDefault();
+  const button = document.getElementById('market-workflow-button');
+  const resultNode = document.getElementById('market-workflow-result');
+  const payload = {
+    workspace_id: activeWorkspaceId,
+    episode_id: document.getElementById('market-episode-id').value,
+    model: document.getElementById('market-workflow-model').value || undefined,
+    prompt: document.getElementById('market-workflow-prompt').value,
+  };
+  button.disabled = true;
+  button.textContent = '시퀀스 실행 중…';
+  document.getElementById('market-workflow-meta').textContent = '';
+  resultNode.innerHTML = '<div class="card">시장 조사, 집필, 편집 에이전트가 순서대로 작업 중입니다…</div>';
+  try {
+    const response = await fetch('/api/ai/workflows/market-writing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    renderMarketWorkflowResult(data);
+  } catch (error) {
+    resultNode.innerHTML = `<div class="card issue">시퀀스 실패: ${escapeHtml(String(error))}</div>`;
+  } finally {
+    button.disabled = false;
+    button.textContent = '시퀀스 실행';
+  }
+}
+
 async function handleAnalysis(event) {
   event.preventDefault();
   const button = document.getElementById('analysis-button');
@@ -720,6 +807,7 @@ async function boot() {
   document.getElementById('mode').addEventListener('change', toggleSceneFields);
   document.getElementById('generator-form').addEventListener('submit', handleGenerate);
   document.getElementById('scene-workflow-form').addEventListener('submit', handleSceneWorkflow);
+  document.getElementById('market-workflow-form').addEventListener('submit', handleMarketWorkflow);
   document.getElementById('analysis-form').addEventListener('submit', handleAnalysis);
   toggleSceneFields();
 }

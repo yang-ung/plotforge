@@ -189,14 +189,27 @@ def test_generate_scene_workflow_requires_known_scene() -> None:
     response = client.post(
         "/api/ai/workflows/scene",
         json={
-            "scene_id": "missing-scene",
-            "prompt": "이 장면을 개선해줘.",
+            "scene_id": "missing_scene",
+            "prompt": "장면을 다시 써줘.",
+            "model": "gpt-test",
         },
     )
 
     assert response.status_code == 404
     assert response.json()["detail"] == "scene not found"
 
+
+class WorkflowModelService(PlotForgeCodexService):
+    def status(self) -> CodexStatus:
+        return CodexStatus(connected=True, default_model="gpt-5.5", available_models=["gpt-5.5", "gpt-5.4-mini"])
+
+
+def test_workflow_model_prefers_fast_model_when_unspecified() -> None:
+    service = WorkflowModelService()
+
+    chosen = service._resolve_workflow_model(None, models=["gpt-5.5", "gpt-5.4-mini"])
+
+    assert chosen == "gpt-5.4-mini"
 
 def test_generate_scene_requires_chapter_and_pov_character() -> None:
     app = create_app(codex_service=StubCodexService())

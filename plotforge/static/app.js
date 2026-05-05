@@ -120,8 +120,12 @@ function populateModelOptions(status) {
 
   if (status.default_model) {
     generateSelect.value = status.default_model;
-    workflowSelect.value = status.default_model;
   }
+
+  const workflowDefault = models.includes('gpt-5.4-mini')
+    ? 'gpt-5.4-mini'
+    : (status.default_model || models[0]);
+  workflowSelect.value = workflowDefault;
 }
 
 function initializeSceneDefaults(payload) {

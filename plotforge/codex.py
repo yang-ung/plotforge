@@ -185,7 +185,7 @@ class PlotForgeCodexService:
         scene = workspace.scenes[request.scene_id]
         runtime = self._get_runtime()
         models = self._get_models(str(runtime.get("api_key", "")))
-        model = self._resolve_model(request.model, models=models)
+        model = self._resolve_workflow_model(request.model, models=models)
 
         raw_plan_text = self._request_text(
             base_url=str(runtime["base_url"]),
@@ -260,6 +260,17 @@ class PlotForgeCodexService:
         if env_model:
             return env_model
         return models[0]
+
+    def _resolve_workflow_model(self, requested_model: str | None, *, models: list[str]) -> str:
+        if requested_model:
+            return self._resolve_model(requested_model, models=models)
+        preferred = os.environ.get("PLOTFORGE_CODEX_WORKFLOW_MODEL", "").strip()
+        if preferred and preferred in models:
+            return preferred
+        for candidate in ("gpt-5.4-mini", "gpt-5.4", "gpt-5.5"):
+            if candidate in models:
+                return candidate
+        return self._resolve_model(None, models=models)
 
     def _request_text(
         self,

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
 import re
 from typing import Any
 
@@ -81,6 +84,7 @@ ISSUE_KOREAN = {
 
 
 def build_workspace_registry() -> dict[str, WorkspaceBundle]:
+    _load_custom_workspaces()
     royal = build_demo_workspace()
     royal.project = StoryProject(
         name="왕궁 독살 미스터리",
@@ -208,8 +212,57 @@ def create_workspace(request: CreateWorkspaceRequest) -> dict[str, Any]:
         }
     ]
     _CUSTOM_WORKSPACES[workspace_id] = WorkspaceBundle(id=workspace_id, workspace=workspace, writings=writings)
+    _save_custom_workspaces()
     return workspace_payload(workspace_id)
 
+
+
+def _custom_workspace_path() -> Path | None:
+    raw = os.environ.get("PLOTFORGE_CUSTOM_WORKSPACES_PATH", "").strip()
+    if raw:
+        return Path(raw)
+    default = Path("/app/data/custom_workspaces.json")
+    if default.parent.exists():
+        return default
+    return None
+
+
+def _load_custom_workspaces() -> None:
+    path = _custom_workspace_path()
+    if not path or not path.exists():
+        return
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return
+    for item in payload.get("workspaces", []):
+        workspace_id = str(item.get("id") or "").strip()
+        if not workspace_id or workspace_id in _CUSTOM_WORKSPACES:
+            continue
+        try:
+            workspace = StoryWorkspace.model_validate(item.get("workspace", {}))
+        except Exception:
+            continue
+        writings = item.get("writings") if isinstance(item.get("writings"), list) else []
+        _CUSTOM_WORKSPACES[workspace_id] = WorkspaceBundle(id=workspace_id, workspace=workspace, writings=writings)
+
+
+def _save_custom_workspaces() -> None:
+    path = _custom_workspace_path()
+    if not path:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "workspaces": [
+            {
+                "id": bundle.id,
+                "workspace": bundle.workspace.model_dump(mode="json"),
+                "writings": bundle.writings,
+            }
+            for bundle in _CUSTOM_WORKSPACES.values()
+        ]
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 def _workspace_from_request(workspace_id: str, request: CreateWorkspaceRequest) -> StoryWorkspace:
     characters = [_character_from_text(index, text) for index, text in enumerate(request.characters[:4], start=1)]

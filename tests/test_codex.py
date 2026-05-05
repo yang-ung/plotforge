@@ -408,3 +408,32 @@ def test_create_workspace_from_blueprint_makes_selectable_workspace() -> None:
     assert any(item["id"] == workspace_id and item["name"] == "안개 항구의 계약자들" for item in index["workspaces"])
     detail = client.get(f"/api/workspaces/{workspace_id}").json()
     assert detail["project"]["premise"].startswith("안개가 기억을 거래")
+
+
+def test_created_workspace_persists_to_configured_runtime_file(tmp_path, monkeypatch) -> None:
+    from plotforge import workspaces as workspace_module
+
+    storage_path = tmp_path / "custom_workspaces.json"
+    monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(storage_path))
+    workspace_module._CUSTOM_WORKSPACES.clear()
+
+    client = TestClient(create_app(codex_service=StubCodexService()))
+    response = client.post(
+        "/api/workspaces",
+        json={
+            "name": "영속 항구",
+            "premise": "재시작 후에도 남아야 하는 세계관",
+            "genre": "미스터리",
+            "focus": "영속성 검증",
+        },
+    )
+    assert response.status_code == 200
+    workspace_id = response.json()["id"]
+    assert storage_path.exists()
+
+    workspace_module._CUSTOM_WORKSPACES.clear()
+    fresh_client = TestClient(create_app(codex_service=StubCodexService()))
+    detail = fresh_client.get(f"/api/workspaces/{workspace_id}")
+
+    assert detail.status_code == 200
+    assert detail.json()["project"]["name"] == "영속 항구"

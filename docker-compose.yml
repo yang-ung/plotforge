@@ -11,6 +11,7 @@ services:
     volumes:
       - /opt/plotforge-secrets/hermes:/root/.hermes:ro
       - /opt/plotforge-secrets/hermes-agent:/opt/hermes-agent:ro
+      - /opt/plotforge-data:/app/data
     networks:
       - default
       - proxy

@@ -145,3 +145,31 @@ def test_mobile_ui_has_sticky_quick_navigation_and_touch_safe_layout() -> None:
     assert 'overflow-x: auto' in styles
     assert 'graph-canvas-scroll' in script
     assert 'min-width: 680px' in styles
+
+
+def test_main_dashboard_uses_tabs_to_hide_inactive_sections() -> None:
+    client = TestClient(create_app())
+
+    html = client.get("/").text
+    script = client.get("/static/app.js").text
+    styles = client.get("/static/styles.css").text
+    combined = html + "\n" + script + "\n" + styles
+
+    assert 'class="main-tab-nav"' in html
+    assert 'data-tab-target="workspace"' in html
+    assert 'data-tab-target="create"' in html
+    assert 'data-tab-target="ontology"' in html
+    assert 'data-tab-target="writing"' in html
+    assert 'data-tab-target="ai"' in html
+    assert 'data-tab-target="analysis"' in html
+    assert 'data-tab-panel="workspace"' in html
+    assert 'data-tab-panel="create"' in html
+    assert 'data-tab-panel="ontology"' in html
+    assert 'data-tab-panel="writing"' in html
+    assert 'data-tab-panel="ai"' in html
+    assert 'data-tab-panel="analysis"' in html
+    assert 'activateMainTab' in script
+    assert "[data-tab-panel]" in script
+    assert ".tab-panel.is-hidden" in styles
+    assert "display: none" in styles
+    assert "선택한 탭만 표시" in combined

@@ -52,6 +52,29 @@ async function loadCodexStatus() {
   populateModelOptions(codexStatus);
 }
 
+function activateMainTab(tabName) {
+  const target = tabName || 'workspace';
+  document.querySelectorAll('[data-tab-target]').forEach(button => {
+    const active = button.dataset.tabTarget === target;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('[data-tab-panel]').forEach(panel => {
+    panel.classList.toggle('is-hidden', panel.dataset.tabPanel !== target);
+  });
+  window.activePlotForgeTab = target;
+}
+
+function initializeMainTabs() {
+  document.querySelectorAll('[data-tab-target]').forEach(button => {
+    button.addEventListener('click', () => {
+      activateMainTab(button.dataset.tabTarget);
+      document.querySelector('.main-tab-nav')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+  activateMainTab(window.activePlotForgeTab || 'workspace');
+}
+
 function renderWorkspaceList(workspaces) {
   document.getElementById('workspace-list').innerHTML = workspaces.map(item => `
     <button class="workspace-chip" data-workspace-id="${item.id}" type="button">
@@ -755,9 +778,10 @@ async function applyWorkspaceBlueprint(blueprint) {
     activeWorkspaceId = created.id;
     selectedWritingId = created.writings?.[0]?.id || null;
     await loadWorkspaceIndex();
-    document.getElementById('workspace-select').value = activeWorkspaceId;
-    await loadWorkspace(activeWorkspaceId);
+    document.getElementById('workspace-select').value = created.id;
+    await loadWorkspace(created.id);
     markActiveWorkspace();
+    activateMainTab('workspace');
     lastAiArtifact = { type: 'created_workspace', payload: created };
     resultNode.insertAdjacentHTML('afterbegin', `<div class="card success-border"><strong>새 워크스페이스가 생성되었습니다.</strong><p>${escapeHtml(created.project.name)} 작업실로 바로 전환했습니다.</p></div>`);
     document.getElementById('workspace-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -953,6 +977,7 @@ async function handleAnalysis(event) {
 }
 
 async function boot() {
+  initializeMainTabs();
   await loadWorkspaceIndex();
   await Promise.all([loadWorkspace(activeWorkspaceId), loadCodexStatus()]);
   document.getElementById('workspace-select').addEventListener('change', async event => {

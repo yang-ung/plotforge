@@ -33,8 +33,18 @@
       <a href="#analysis-section">분석</a>
     </nav>
 
+    <nav class="main-tab-nav" aria-label="작업 영역 탭">
+      <button class="main-tab active" data-tab-target="workspace" type="button" aria-selected="true">작품 선택</button>
+      <button class="main-tab" data-tab-target="create" type="button" aria-selected="false">새 작품 만들기</button>
+      <button class="main-tab" data-tab-target="ontology" type="button" aria-selected="false">온톨로지</button>
+      <button class="main-tab" data-tab-target="writing" type="button" aria-selected="false">장면/회차</button>
+      <button class="main-tab" data-tab-target="ai" type="button" aria-selected="false">AI 집필</button>
+      <button class="main-tab" data-tab-target="analysis" type="button" aria-selected="false">변화 분석</button>
+      <span class="tab-hint">선택한 탭만 표시</span>
+    </nav>
+
     <main class="layout">
-      <section id="workspace-section" class="panel">
+      <section id="workspace-section" class="panel tab-panel" data-tab-panel="workspace">
         <div class="section-head">
           <div>
             <h2>워크스페이스</h2>
@@ -48,7 +58,7 @@
         <div id="workspace-list" class="workspace-list"></div>
       </section>
 
-      <section id="workspace-create-section" class="panel ai-panel workspace-create-panel">
+      <section id="workspace-create-section" class="panel ai-panel workspace-create-panel tab-panel is-hidden" data-tab-panel="create">
         <div class="section-head">
           <div>
             <h2>새 워크스페이스 만들기</h2>
@@ -107,17 +117,17 @@
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel tab-panel is-hidden" data-tab-panel="ontology">
         <h2>작품 개요</h2>
         <div id="project"></div>
       </section>
 
-      <section class="panel">
+      <section class="panel tab-panel is-hidden" data-tab-panel="ontology">
         <h2>온톨로지 요약</h2>
         <div id="summary" class="stats"></div>
       </section>
 
-      <section class="panel ai-panel">
+      <section class="panel ai-panel tab-panel is-hidden" data-tab-panel="ai">
         <div class="section-head">
           <div>
             <h2>Codex 집필/설정 생성</h2>
@@ -161,7 +171,7 @@
         </div>
       </section>
 
-      <section class="panel ai-panel">
+      <section class="panel ai-panel tab-panel is-hidden" data-tab-panel="ai">
         <div class="section-head">
           <div>
             <h2>다중 에이전트 장면 워크플로우</h2>
@@ -192,7 +202,7 @@
         </div>
       </section>
 
-      <section id="market-workflow-section" class="panel ai-panel">
+      <section id="market-workflow-section" class="panel ai-panel tab-panel is-hidden" data-tab-panel="ai">
         <div class="section-head">
           <div>
             <h2>시장 조사 기반 집필 시퀀스</h2>
@@ -223,7 +233,7 @@
         </div>
       </section>
 
-      <section id="graph-section" class="panel graph-panel">
+      <section id="graph-section" class="panel graph-panel tab-panel is-hidden" data-tab-panel="ontology">
         <div class="section-head">
           <div>
             <h2>온톨로지 그래프</h2>
@@ -234,7 +244,7 @@
         <div id="graph" class="graph-view"></div>
       </section>
 
-      <section class="panel two-column">
+      <section class="panel two-column tab-panel is-hidden" data-tab-panel="writing">
         <div>
           <h2>장면</h2>
           <div id="scenes" class="stack"></div>
@@ -245,13 +255,13 @@
         </div>
       </section>
 
-      <section id="writings-section" class="panel">
+      <section id="writings-section" class="panel tab-panel is-hidden" data-tab-panel="writing">
         <h2>회차별 원고</h2>
         <p class="muted">1화, 2화처럼 실제 작품 본문을 읽고 각 회차에서 사용된 엔티티와 온톨로지 변화(추가·삭제·수정)를 함께 확인합니다.</p>
         <div id="writings" class="stack"></div>
       </section>
 
-      <section id="analysis-section" class="panel">
+      <section id="analysis-section" class="panel tab-panel is-hidden" data-tab-panel="analysis">
         <h2>새 글 변화 분석</h2>
         <form id="analysis-form" class="generator-form wide-form">
           <label>

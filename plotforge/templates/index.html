@@ -26,7 +26,6 @@
 
     <nav class="mobile-quick-nav" aria-label="모바일 빠른 이동">
       <a href="#workspace-section">작품</a>
-      <a href="#workspace-create-section">새 작품</a>
       <a href="#market-workflow-section">시장조사</a>
       <a href="#graph-section">그래프</a>
       <a href="#writings-section">회차</a>
@@ -35,7 +34,6 @@
 
     <nav class="main-tab-nav" aria-label="작업 영역 탭">
       <button class="main-tab active" data-tab-target="workspace" type="button" aria-selected="true">작품 선택</button>
-      <button class="main-tab" data-tab-target="create" type="button" aria-selected="false">새 작품 만들기</button>
       <button class="main-tab" data-tab-target="ontology" type="button" aria-selected="false">온톨로지</button>
       <button class="main-tab" data-tab-target="writing" type="button" aria-selected="false">장면/회차</button>
       <button class="main-tab" data-tab-target="ai" type="button" aria-selected="false">AI 집필</button>
@@ -56,9 +54,16 @@
           </label>
         </div>
         <div id="workspace-list" class="workspace-list"></div>
+        <div class="workspace-create-entry card">
+          <div>
+            <strong>새 작품이 필요하세요?</strong>
+            <p class="muted">작품 선택 탭 안에서 바로 AI 세계관 설계 패널을 열어 새 워크스페이스를 만들 수 있습니다.</p>
+          </div>
+          <button type="button" data-open-workspace-create>새 작품 만들기</button>
+        </div>
       </section>
 
-      <section id="workspace-create-section" class="panel ai-panel workspace-create-panel tab-panel is-hidden" data-tab-panel="create">
+      <section id="workspace-create-section" class="panel ai-panel workspace-create-panel tab-panel is-hidden" data-tab-panel="workspace" data-create-collapsed="true">
         <div class="section-head">
           <div>
             <h2>새 워크스페이스 만들기</h2>

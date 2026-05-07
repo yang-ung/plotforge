@@ -62,9 +62,26 @@ function activateMainTab(tabName) {
     button.setAttribute('aria-selected', active ? 'true' : 'false');
   });
   document.querySelectorAll('[data-tab-panel]').forEach(panel => {
-    panel.classList.toggle('is-hidden', panel.dataset.tabPanel !== target);
+    const activePanel = panel.dataset.tabPanel === target;
+    const collapsedCreatePanel = panel.id === 'workspace-create-section' && panel.dataset.createCollapsed === 'true';
+    panel.classList.toggle('is-hidden', !activePanel || collapsedCreatePanel);
   });
   window.activePlotForgeTab = target;
+}
+
+function toggleWorkspaceCreate(forceOpen = null) {
+  const panel = document.getElementById('workspace-create-section');
+  if (!panel) return;
+  const shouldOpen = forceOpen === null ? panel.dataset.createCollapsed === 'true' : Boolean(forceOpen);
+  panel.dataset.createCollapsed = shouldOpen ? 'false' : 'true';
+  activateMainTab('workspace');
+  if (shouldOpen) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function initializeWorkspaceCreateToggle() {
+  document.querySelectorAll('[data-open-workspace-create]').forEach(button => {
+    button.addEventListener('click', () => toggleWorkspaceCreate(true));
+  });
 }
 
 function initializeMainTabs() {
@@ -1056,6 +1073,7 @@ async function applyWorkspaceBlueprint(blueprint) {
     document.getElementById('workspace-select').value = created.id;
     await loadWorkspace(created.id);
     markActiveWorkspace();
+    toggleWorkspaceCreate(false);
     activateMainTab('workspace');
     lastAiArtifact = { type: 'created_workspace', payload: created };
     resultNode.insertAdjacentHTML('afterbegin', `<div class="card success-border"><strong>새 워크스페이스가 생성되었습니다.</strong><p>${escapeHtml(created.project.name)} 작업실로 바로 전환했습니다.</p></div>`);
@@ -1253,6 +1271,7 @@ async function handleAnalysis(event) {
 
 async function boot() {
   initializeMainTabs();
+  initializeWorkspaceCreateToggle();
   await loadWorkspaceIndex();
   await Promise.all([loadWorkspace(activeWorkspaceId), loadCodexStatus()]);
   document.getElementById('workspace-select').addEventListener('change', async event => {

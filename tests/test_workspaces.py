@@ -343,7 +343,7 @@ def test_mobile_ui_has_sticky_quick_navigation_and_touch_safe_layout() -> None:
     assert 'class="mobile-quick-nav"' in html
     assert 'href="#graph-section"' in html
     assert 'href="#writings-section"' in html
-    assert 'href="#workspace-create-section"' in html
+    assert 'data-open-workspace-create' in html
     assert 'href="#market-workflow-section"' in html
     assert '@media (max-width: 640px)' in styles
     assert 'position: sticky' in styles
@@ -366,13 +366,14 @@ def test_main_dashboard_uses_tabs_to_hide_inactive_sections() -> None:
 
     assert 'class="main-tab-nav"' in html
     assert 'data-tab-target="workspace"' in html
-    assert 'data-tab-target="create"' in html
+    assert 'data-tab-target="create"' not in html
+    assert 'data-open-workspace-create' in html
     assert 'data-tab-target="ontology"' in html
     assert 'data-tab-target="writing"' in html
     assert 'data-tab-target="ai"' in html
     assert 'data-tab-target="analysis"' in html
     assert 'data-tab-panel="workspace"' in html
-    assert 'data-tab-panel="create"' in html
+    assert 'data-tab-panel="create"' not in html
     assert 'data-tab-panel="ontology"' in html
     assert 'data-tab-panel="writing"' in html
     assert 'data-tab-panel="ai"' in html
@@ -381,4 +382,5 @@ def test_main_dashboard_uses_tabs_to_hide_inactive_sections() -> None:
     assert "[data-tab-panel]" in script
     assert ".tab-panel.is-hidden" in styles
     assert "display: none" in styles
+    assert "toggleWorkspaceCreate" in script
     assert "선택한 탭만 표시" in combined

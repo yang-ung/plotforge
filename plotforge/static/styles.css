@@ -143,6 +143,9 @@ h2 { margin-top: 0; letter-spacing: -0.3px; }
 .status-pill.ok { background: rgba(52, 211, 153, 0.14); color: var(--success); }
 .status-pill.error { background: rgba(251, 113, 133, 0.14); color: var(--danger); }
 .workspace-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.workspace-create-entry { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; border-style: dashed; }
+.workspace-create-entry p { margin: 4px 0 0; }
+.workspace-create-entry button { flex: 0 0 auto; }
 .workspace-chip {
   text-align: left;
   color: var(--text);
@@ -472,6 +475,8 @@ pre { white-space: pre-wrap; word-break: break-word; }
   .section-head { gap: 10px; margin-bottom: 12px; }
   .status-pill { white-space: normal; line-height: 1.45; }
   .workspace-list { grid-template-columns: 1fr; }
+  .workspace-create-entry { align-items: stretch; flex-direction: column; }
+  .workspace-create-entry button { width: 100%; }
   .workspace-chip, .episode-tab { min-height: 72px; }
   .compact-label { min-width: 0; width: 100%; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

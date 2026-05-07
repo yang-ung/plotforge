@@ -128,8 +128,8 @@ def build_workspace_registry() -> dict[str, WorkspaceBundle]:
                     "chapter": 4,
                     "body": "아린은 왕궁의 연회장에서 왕이 독살되었다는 익명 편지를 받았다. 북부파 소속인 아린은 침묵했고, 시온은 아린에게 왕궁 밖으로 나가지 말라고 경고했다.",
                     "ontology_changes": [
-                        {"change_type": "추가", "target_type": "지식", "target_name": "왕은 독살되었다", "description": "아린이 익명 편지를 통해 독살 가능성을 처음 인지한다."},
-                        {"change_type": "추가", "target_type": "관계", "target_name": "아린 → 소속 → 북부파", "description": "아린의 정치적 배경이 독자에게 공개된다."},
+                        {"change_type": "추가", "target_type": "지식", "target_name": "익명 편지의 발신자", "description": "왕의 독살을 알린 편지의 출처가 아직 온톨로지에 확정되지 않았다."},
+                        {"change_type": "추가", "target_type": "상태", "target_name": "아린의 공개 입장: 침묵", "description": "북부파 소속인 아린이 공개적으로는 독살 의혹을 숨긴 상태다."},
                     ],
                 },
                 {
@@ -140,8 +140,8 @@ def build_workspace_registry() -> dict[str, WorkspaceBundle]:
                     "chapter": 7,
                     "body": "아린은 북문에서 시온을 불신했다. 시온은 왕이 독살되었다는 사실을 알고 있었지만 침묵했다. 북부파의 밀사가 성문 밖으로 사라졌다.",
                     "ontology_changes": [
-                        {"change_type": "수정", "target_type": "관계", "target_name": "아린 → 불신 → 시온", "description": "의심이 명시적 불신으로 강화된다."},
-                        {"change_type": "추가", "target_type": "사건", "target_name": "북문 도주 단서", "description": "북부파 밀사가 다음 추적 장면의 원인이 된다."},
+                        {"change_type": "수정", "target_type": "관계", "target_name": "시온 → 은폐 → 독살 정황", "description": "시온이 독살 사실을 알고도 숨긴 정황을 별도 관계 후보로 검토한다."},
+                        {"change_type": "추가", "target_type": "사건", "target_name": "북부파 밀사 도주", "description": "북부파 밀사가 다음 추적 장면의 원인이 된다."},
                     ],
                 },
             ],

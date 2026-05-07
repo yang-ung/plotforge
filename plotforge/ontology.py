@@ -249,13 +249,13 @@ def build_demo_workspace() -> StoryWorkspace:
         ],
         events=[
             Event(
-                id="event_sion_death",
-                name="시온의 죽음",
-                event_type="death",
-                chapter=5,
-                participant_ids=["char_sion"],
-                location_id="place_gate",
-                consequence_ids=["status:char_sion:dead"],
+                id="event_king_poisoning",
+                name="왕의 독살 사건",
+                event_type="murder",
+                chapter=1,
+                participant_ids=["char_arin", "char_sion"],
+                location_id="place_palace",
+                consequence_ids=["knowledge:know_arin_poison", "scene:scene_trial"],
             )
         ],
         scenes=[

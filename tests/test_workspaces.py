@@ -50,6 +50,38 @@ def test_workspace_detail_contains_distinct_story_content_and_writing_impacts() 
     assert all("subject_id" in edge and "object_id" in edge and "span" in edge for edge in royal["graph"]["edges"])
 
 
+def test_royal_demo_ontology_does_not_offer_existing_facts_as_pending_candidates() -> None:
+    client = TestClient(create_app())
+
+    royal = client.get("/api/workspaces/royal-mystery").json()
+    existing_facts = {node["name"] for node in royal["graph"]["nodes"] if node["type"] == "knowledge"}
+    existing_relations = {
+        f"{edge['subject_name']} → {edge['predicate_label']} → {edge['object_name']}"
+        for edge in royal["graph"]["edges"]
+        if edge["kind"] == "relation"
+    }
+    pending_targets = {candidate["target_name"] for candidate in royal["ontology_candidates"] if candidate["status"] == "pending"}
+
+    assert existing_facts.isdisjoint(pending_targets)
+    assert existing_relations.isdisjoint(pending_targets)
+    assert "시온의 죽음" not in {event["name"] for event in royal["events"]}
+
+
+def test_graph_labels_are_layered_and_truncated_to_prevent_click_overlap() -> None:
+    client = TestClient(create_app())
+
+    script = client.get("/static/app.js").text
+    styles = client.get("/static/styles.css").text
+
+    assert "graph-node-title" in script
+    assert "graph-node-meta" in script
+    assert "formatGraphNodeName" in script
+    assert "data-edge-label" in script
+    assert "z-index: 6" in styles
+    assert "-webkit-line-clamp: 2" in styles
+    assert "max-width: 150px" in styles
+
+
 def test_analyze_writing_text_reports_entity_relation_and_knowledge_changes() -> None:
     client = TestClient(create_app())
 

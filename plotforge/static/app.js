@@ -286,24 +286,47 @@ function renderGraphLine(edge, nodeById, selectedId, selectedChapter) {
 
 function renderGraphNode(node, selectedId, selectedChapter) {
   const active = spanContains(node.span, selectedChapter);
+  const displayName = formatGraphNodeName(node.name);
   return `
-    <button class="graph-node node-${escapeHtml(node.type)} ${node.id === selectedId ? 'active' : ''} ${active ? 'valid-now' : 'inactive'}" style="left:${node.x}%; top:${node.y}%" data-node-id="${escapeHtml(node.id)}" type="button" aria-label="${escapeHtml(node.name)} 상세 보기">
+    <button class="graph-node node-${escapeHtml(node.type)} ${node.id === selectedId ? 'active' : ''} ${active ? 'valid-now' : 'inactive'}" style="left:${node.x}%; top:${node.y}%" data-node-id="${escapeHtml(node.id)}" type="button" aria-label="${escapeHtml(node.name)} 상세 보기" title="${escapeHtml(node.name)}">
       <span class="node-orb"></span>
-      <strong>${escapeHtml(node.name)}</strong>
-      <small>${escapeHtml(node.type_label)} · 연결 ${node.degree} · ${escapeHtml(node.span_label || '전체')}</small>
+      <strong class="graph-node-title">${escapeHtml(displayName)}</strong>
+      <small class="graph-node-meta">${escapeHtml(node.type_label)} · 연결 ${node.degree} · ${escapeHtml(node.span_label || '전체')}</small>
     </button>
   `;
+}
+
+function formatGraphNodeName(name = '') {
+  const text = String(name || '').trim();
+  return text.length > 18 ? `${text.slice(0, 18)}…` : text;
 }
 
 function renderGraphEdgeLabel(edge, nodeById, selectedId, selectedChapter) {
   const source = nodeById[edge.subject_id];
   const target = nodeById[edge.object_id];
   if (!source || !target) return '';
-  const left = (source.x + target.x) / 2;
-  const top = (source.y + target.y) / 2;
+  const labelPosition = graphEdgeLabelPosition(source, target);
   const related = edge.subject_id === selectedId || edge.object_id === selectedId ? 'related' : '';
   const inactive = spanContains(edge.span, selectedChapter) ? '' : 'inactive';
-  return `<div class="graph-edge-label ${related} ${inactive}" style="left:${left}%; top:${top}%">${escapeHtml(edge.label || edge.predicate_label || predicateLabel(edge.predicate))}</div>`;
+  const label = edge.label || edge.predicate_label || predicateLabel(edge.predicate);
+  return `<div class="graph-edge-label ${related} ${inactive}" data-edge-label="${escapeHtml(label)}" style="left:${labelPosition.left}%; top:${labelPosition.top}%">${escapeHtml(label)}</div>`;
+}
+
+function graphEdgeLabelPosition(source, target) {
+  const midX = (source.x + target.x) / 2;
+  const midY = (source.y + target.y) / 2;
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const offset = 4;
+  return {
+    left: clamp(midX + (-dy / length) * offset, 8, 92),
+    top: clamp(midY + (dx / length) * offset, 8, 92),
+  };
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
 }
 
 function spanContains(span, chapter) {

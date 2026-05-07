@@ -13,7 +13,8 @@ def test_demo_workspace_tracks_relations_knowledge_and_scene_issues() -> None:
 
     assert active_relation_ids == ["rel_arin_member", "rel_arin_sion"]
     assert known_facts == ["왕은 독살되었다"]
-    assert {issue["code"] for issue in issues} == {"dead_participant", "pov_knowledge_leak"}
+    assert {issue["code"] for issue in issues} == {"pov_knowledge_leak"}
+    assert {event.name for event in workspace.events.values()} == {"왕의 독살 사건"}
 
 
 def test_workspace_json_roundtrip_preserves_scene_ids() -> None:

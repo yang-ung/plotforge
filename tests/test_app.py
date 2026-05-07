@@ -28,8 +28,9 @@ def test_workspace_endpoint_returns_demo_entities_scenes_and_issues() -> None:
     assert payload["summary"]["entity_count"] >= 4
     assert payload["summary"]["scene_count"] >= 2
     assert any(scene["id"] == "scene_gate" for scene in payload["scenes"])
-    assert any(issue["code"] == "dead_participant" for issue in payload["scene_validation_issues"])
+    assert not any(issue["code"] == "dead_participant" for issue in payload["scene_validation_issues"])
     assert any(issue["code"] == "pov_knowledge_leak" for issue in payload["scene_validation_issues"])
+    assert {event["name"] for event in payload["events"]} == {"왕의 독살 사건"}
 
 
 def test_scene_validation_endpoint_filters_by_scene() -> None:
@@ -38,7 +39,7 @@ def test_scene_validation_endpoint_filters_by_scene() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["scene_id"] == "scene_gate"
-    assert {issue["code"] for issue in payload["issues"]} == {"dead_participant", "pov_knowledge_leak"}
+    assert {issue["code"] for issue in payload["issues"]} == {"pov_knowledge_leak"}
 
 
 def test_scene_validation_endpoint_returns_404_for_unknown_scene() -> None:

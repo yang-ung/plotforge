@@ -143,7 +143,7 @@ def create_app(
     @app.post("/api/workspaces/{workspace_id}/ontology-agent/chat")
     def chat_workspace_ontology_agent(workspace_id: str, request: OntologyAgentChatRequest) -> dict:
         try:
-            return chat_about_ontology(workspace_id, request)
+            return chat_about_ontology(workspace_id, request, codex_service=service)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace not found") from None
 

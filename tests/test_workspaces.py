@@ -190,7 +190,7 @@ def test_ontology_candidate_approval_rejection_and_graph_diff_persist(tmp_path, 
     assert not any(item["id"] in {candidate["id"], reject_target["id"]} for item in fresh["ontology_candidates"])
 
 
-def test_ontology_agent_chat_extracts_pending_candidates_from_full_context(tmp_path, monkeypatch) -> None:
+def test_ontology_agent_chat_extracts_pending_candidates_from_agent_response_only(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
     workspace_store._CUSTOM_WORKSPACES.clear()
     workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
@@ -198,25 +198,64 @@ def test_ontology_agent_chat_extracts_pending_candidates_from_full_context(tmp_p
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
     workspace_store._LOADED_CUSTOM_PATH = None
-    client = TestClient(create_app())
+
+    class FakeOntologyAgentService:
+        def chat_about_ontology(self, request, *, context):
+            assert context["ontology"]["entities"]
+            assert context["ontology"]["relations"]
+            assert context["writings"]
+            assert request["prompt"].startswith("사용자 대화 원문")
+            return {
+                "model": "fake-model",
+                "answer": "서기관은 발신자가 아니라 전달자입니다. 후보는 전달 관계와 지식 상태만 분리합니다.",
+                "raw_text": "agent-json",
+                "ontology_candidates": [
+                    {
+                        "change_type": "추가",
+                        "target_type": "관계",
+                        "target_name": "왕실 서기관 → 전달 → 아린",
+                        "description": "서기관이 익명 편지를 아린에게 전달한 관계입니다.",
+                    },
+                    {
+                        "change_type": "추가",
+                        "target_type": "상태",
+                        "target_name": "왕실 서기관의 발신자 지식: 모름",
+                        "description": "서기관은 진짜 발신자를 모르는 상태입니다.",
+                    },
+                ],
+            }
+
+    client = TestClient(create_app(codex_service=FakeOntologyAgentService()))
 
     response = client.post(
         "/api/workspaces/royal-mystery/ontology-agent/chat",
         json={
-            "prompt": "익명 편지의 발신자를 왕실 서기관으로 추가하고 시온이 독살 정황을 은폐했다는 관계도 후보로 검토해줘",
+            "prompt": "사용자 대화 원문을 후보로 만들지 말고 Agent 응답의 온톨로지 요소만 후보로 넣어줘",
             "conversation_history": [{"role": "assistant", "content": "이전에는 북문 밀사를 논의했습니다."}],
+            "model": "fake-model",
         },
     )
 
     assert response.status_code == 200
     payload = response.json()
+    assert payload["model"] == "fake-model"
     assert payload["context"]["ontology"]["entities"]
     assert payload["context"]["ontology"]["relations"]
-    assert payload["context"]["writings"]
+    assert payload["writings_context_delivered"] is True
     assert payload["conversation_history"]
     assert payload["extracted_candidates"]
     assert all(candidate["status"] == "pending" for candidate in payload["extracted_candidates"])
-    assert any("왕실 서기관" in candidate["target_name"] for candidate in payload["extracted_candidates"])
+    assert {candidate["target_name"] for candidate in payload["extracted_candidates"]} == {
+        "왕실 서기관 → 전달 → 아린",
+        "왕실 서기관의 발신자 지식: 모름",
+    }
+    assert all(candidate["target_type"] != "메모" for candidate in payload["extracted_candidates"])
+    assert not any("사용자 대화 원문" in candidate["target_name"] for candidate in payload["extracted_candidates"])
+
+    detail = client.get("/api/workspaces/royal-mystery").json()
+    pending_names = {candidate["target_name"] for candidate in detail["ontology_candidates"]}
+    assert "왕실 서기관 → 전달 → 아린" in pending_names
+    assert "왕실 서기관의 발신자 지식: 모름" in pending_names
 
     detail = client.get("/api/workspaces/royal-mystery").json()
     pending_names = {candidate["target_name"] for candidate in detail["ontology_candidates"]}

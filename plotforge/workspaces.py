@@ -375,28 +375,47 @@ def edit_writing_with_ai(workspace_id: str, writing_id: str, request: WritingAiE
     return payload
 
 
-def chat_about_ontology(workspace_id: str, request: OntologyAgentChatRequest) -> dict[str, Any]:
+def chat_about_ontology(workspace_id: str, request: OntologyAgentChatRequest, *, codex_service: Any | None = None) -> dict[str, Any]:
     registry = build_workspace_registry()
     if workspace_id not in registry:
         raise KeyError(workspace_id)
     bundle = registry[workspace_id]
     context = _agent_context_for_workspace(bundle.workspace, bundle)
-    candidates = _extract_ontology_candidates_from_text(
-        workspace_id,
-        request.prompt,
-        source="ontology_agent_chat",
-        title="온톨로지 Agent 대화",
-    )
-    _add_custom_ontology_candidates(workspace_id, candidates)
     history = [turn for turn in request.conversation_history if isinstance(turn, dict)][-8:]
-    answer = _ontology_agent_answer(request.prompt, context, candidates)
+    agent_request = {
+        "workspace_id": workspace_id,
+        "prompt": request.prompt,
+        "model": request.model,
+        "conversation_history": history,
+    }
+    if codex_service is not None and hasattr(codex_service, "chat_about_ontology"):
+        agent_payload = codex_service.chat_about_ontology(agent_request, context=context)
+    else:
+        agent_payload = {
+            "model": request.model or "local-fallback",
+            "answer": "온톨로지 Agent 서비스가 연결되지 않아 후보를 생성하지 않았습니다.",
+            "raw_text": "",
+            "ontology_candidates": [],
+        }
+    answer = str(agent_payload.get("answer") or "")
+    candidates = _normalize_agent_ontology_candidates(
+        workspace_id,
+        agent_payload.get("ontology_candidates") or [],
+        source="ontology_agent_chat",
+        title="온톨로지 Agent 응답",
+    )
+    if candidates:
+        _add_custom_ontology_candidates(workspace_id, candidates)
     return {
         "workspace_id": workspace_id,
+        "model": agent_payload.get("model") or request.model,
         "answer": answer,
+        "raw_text": agent_payload.get("raw_text") or answer,
         "conversation_history": history + [{"role": "user", "content": request.prompt}, {"role": "assistant", "content": answer}],
         "context": context,
+        "writings_context_delivered": bool(context.get("writings")),
         "extracted_candidates": candidates,
-        "workflow": ["전체 온톨로지 확인", "대화로 추가/수정 논의", "후보 추출", "승인 후 그래프 반영"],
+        "workflow": ["전체 온톨로지 확인", "Agent 응답 생성", "응답 JSON에서 온톨로지 요소 추출", "승인 후 그래프 반영"],
     }
 
 
@@ -485,6 +504,57 @@ def _extract_ontology_candidates_from_text(workspace_id: str, text: str, *, sour
             }
         )
     return candidates
+
+
+def _normalize_agent_ontology_candidates(
+    workspace_id: str,
+    raw_candidates: list[Any],
+    *,
+    source: str,
+    title: str,
+) -> list[dict[str, Any]]:
+    candidates: list[dict[str, Any]] = []
+    allowed_types = {"Entity", "Relation", "State", "Event", "Knowledge", "Scene", "Constraint", "Time", "엔티티", "관계", "상태", "사건", "지식", "장면", "제약", "시간"}
+    for raw in raw_candidates:
+        if not isinstance(raw, dict):
+            continue
+        target_type = str(raw.get("target_type") or raw.get("kind") or "").strip()
+        target_name = str(raw.get("target_name") or raw.get("target") or "").strip()
+        description = str(raw.get("description") or raw.get("detail") or "").strip()
+        change_type = str(raw.get("change_type") or raw.get("action") or "추가").strip() or "추가"
+        if not target_type or not target_name:
+            continue
+        if target_type not in allowed_types:
+            continue
+        if target_type == "메모":
+            continue
+        candidates.append(
+            {
+                "id": _unique_candidate_id(workspace_id, source, target_name),
+                "status": "pending",
+                "change_type": change_type,
+                "target_type": _normalize_candidate_type(target_type),
+                "target_name": target_name,
+                "description": description or "온톨로지 Agent 응답에서 추출한 후보입니다.",
+                "title": title,
+                "source": source,
+            }
+        )
+    return candidates
+
+
+def _normalize_candidate_type(target_type: str) -> str:
+    mapping = {
+        "Entity": "엔티티",
+        "Relation": "관계",
+        "State": "상태",
+        "Event": "사건",
+        "Knowledge": "지식",
+        "Scene": "장면",
+        "Constraint": "제약",
+        "Time": "시간",
+    }
+    return mapping.get(target_type, target_type)
 
 
 def _unique_candidate_id(workspace_id: str, source: str, target_name: str) -> str:

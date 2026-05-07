@@ -207,6 +207,8 @@ class CodexService(Protocol):
 
     def chat_about_workspace(self, request: WorkspaceChatRequest, *, workspace: StoryWorkspace) -> WorkspaceChatResult: ...
 
+    def chat_about_ontology(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]: ...
+
     def generate_scene_workflow(
         self, request: SceneWorkflowRequest, *, workspace: StoryWorkspace
     ) -> SceneWorkflowResult: ...
@@ -317,6 +319,29 @@ class PlotForgeCodexService:
         payload.setdefault("workspace_id", request.workspace_id)
         payload.setdefault("model", model)
         return WorkspaceChatResult.model_validate({**payload, "workspace_id": request.workspace_id, "model": model, "raw_text": raw_text})
+
+    def chat_about_ontology(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._get_runtime()
+        models = self._get_models(str(runtime.get("api_key", "")))
+        requested_model = str(request.get("model") or "") or None
+        model = self._resolve_workflow_model(requested_model, models=models)
+        raw_text = self._request_text(
+            base_url=str(runtime["base_url"]),
+            api_key=str(runtime["api_key"]),
+            model=model,
+            instructions=self._build_instructions("ontology_chat"),
+            user_prompt=self._build_ontology_chat_prompt(request, context),
+        )
+        payload = extract_json_object(raw_text)
+        candidates = payload.get("ontology_candidates") or []
+        if not isinstance(candidates, list):
+            candidates = []
+        return {
+            "model": model,
+            "answer": str(payload.get("answer") or ""),
+            "ontology_candidates": candidates,
+            "raw_text": raw_text,
+        }
 
     def generate_scene_workflow(self, request: SceneWorkflowRequest, *, workspace: StoryWorkspace) -> SceneWorkflowResult:
         scene = workspace.scenes[request.scene_id]
@@ -535,6 +560,17 @@ class PlotForgeCodexService:
                 "Do not regenerate the whole workspace unless explicitly asked. Keep proposed changes as reviewable additions, not applied mutations. "
                 '{"answer": str, "follow_up_questions": [str], "proposed_additions": [{"kind": str, "target": str, "detail": str}], "context_summary": str}.'
             )
+        if mode == "ontology_chat":
+            return (
+                f"{base} You are the Ontology Agent for an existing long-form fiction workspace. "
+                "Use the full provided ontology, manuscript summaries, and conversation history. First answer the user's ontology question in Korean. "
+                "Then return ONLY concrete ontology update candidates that you infer from your own answer and the current ontology context. "
+                "Never turn the user's chat text itself into a candidate. Never create generic memo/chat candidates. "
+                "Candidates must be real ontology elements of type Entity, Relation, State, Event, Knowledge, Scene, Constraint, or Time. "
+                "If no concrete ontology update is warranted, return an empty ontology_candidates array. "
+                "For Relation candidates, target_name should be '주체 → 술어 → 객체'. "
+                '{"answer": str, "ontology_candidates": [{"change_type": "추가|수정|삭제", "target_type": "Entity|Relation|State|Event|Knowledge|Scene|Constraint|Time", "target_name": str, "description": str}]}.'
+            )
         if mode == "setting":
             return (
                 f"{base} Build rich but concise setting material for a novel ontology workspace. "
@@ -609,6 +645,25 @@ class PlotForgeCodexService:
                 f"최근 대화: {json.dumps(history, ensure_ascii=False)}",
                 f"사용자 질문/피드백: {request.prompt}",
                 "목표: 새로 처음부터 생성하지 말고, 위 컨텐츠를 기준으로 질문에 답하거나 추가/수정 후보만 제안한다.",
+            ]
+        )
+
+    def _build_ontology_chat_prompt(self, request: dict[str, Any], context: dict[str, Any]) -> str:
+        history = request.get("conversation_history") or []
+        return "\n".join(
+            [
+                "전체 온톨로지 컨텍스트:",
+                json.dumps(context.get("ontology") or {}, ensure_ascii=False),
+                "작품/원고 요약 컨텍스트:",
+                json.dumps(context.get("writings") or [], ensure_ascii=False),
+                "최근 대화:",
+                json.dumps(history[-8:] if isinstance(history, list) else [], ensure_ascii=False),
+                f"사용자 요청: {request.get('prompt') or ''}",
+                "작업 지침:",
+                "1. 먼저 사용자의 요청에 대해 현재 온톨로지 기준으로 한국어 답변을 작성한다.",
+                "2. 답변에서 실제로 확정/검토해야 할 온톨로지 요소만 ontology_candidates에 넣는다.",
+                "3. 사용자 요청 문장 자체, 대화 요약, 메모, 일반 의견은 후보가 아니다.",
+                "4. 후보는 승인 전까지 DB에 적용되지 않는 검토 후보임을 전제로 작성한다.",
             ]
         )
 

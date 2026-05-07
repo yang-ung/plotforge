@@ -740,6 +740,8 @@ def ontology_candidates_for_bundle(workspace_id: str, bundle: WorkspaceBundle, *
             if include_decided or candidate["status"] == "pending":
                 candidates.append(candidate)
     for candidate in _CUSTOM_ONTOLOGY_CANDIDATES.get(workspace_id, []):
+        if candidate.get("source") == "ontology_agent_chat" and candidate.get("target_type") == "메모":
+            continue
         candidate_id = str(candidate.get("id") or "")
         enriched = {**candidate, "status": decisions.get(candidate_id, str(candidate.get("status") or "pending"))}
         if include_decided or enriched["status"] == "pending":

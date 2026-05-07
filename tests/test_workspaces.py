@@ -257,9 +257,19 @@ def test_ontology_agent_chat_extracts_pending_candidates_from_agent_response_onl
     assert "왕실 서기관 → 전달 → 아린" in pending_names
     assert "왕실 서기관의 발신자 지식: 모름" in pending_names
 
+    workspace_store._CUSTOM_ONTOLOGY_CANDIDATES["royal-mystery"].append(
+        {
+            "id": "candidate_ontology_agent_chat_royal-mystery_bad_chat_text",
+            "status": "pending",
+            "change_type": "추가",
+            "target_type": "메모",
+            "target_name": "사용자 대화 원문을 잘못 후보화한 항목",
+            "description": "이전 버그로 저장된 잘못된 Agent 대화 후보",
+            "source": "ontology_agent_chat",
+        }
+    )
     detail = client.get("/api/workspaces/royal-mystery").json()
-    pending_names = {candidate["target_name"] for candidate in detail["ontology_candidates"]}
-    assert any("왕실 서기관" in name for name in pending_names)
+    assert not any(candidate["target_type"] == "메모" and candidate.get("source") == "ontology_agent_chat" for candidate in detail["ontology_candidates"])
 
 
 def test_ontology_candidate_action_requires_known_candidate() -> None:

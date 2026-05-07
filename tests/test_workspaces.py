@@ -167,13 +167,13 @@ def test_ontology_candidate_approval_rejection_and_graph_diff_persist(tmp_path, 
     candidates = detail["ontology_candidates"]
     assert candidates
     candidate = next(item for item in candidates if item["status"] == "pending")
-    assert candidate["graph_diff"]["after"]["node_count"] >= candidate["graph_diff"]["before"]["node_count"]
+    assert "graph_diff" not in candidate
 
     approved = client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{candidate['id']}/approve")
     assert approved.status_code == 200
     assert approved.json()["candidate"]["status"] == "approved"
     approved_detail = client.get("/api/workspaces/royal-mystery").json()
-    assert any(item["id"] == candidate["id"] and item["status"] == "approved" for item in approved_detail["ontology_candidates"])
+    assert not any(item["id"] == candidate["id"] for item in approved_detail["ontology_candidates"])
     assert any(node.get("candidate_id") == candidate["id"] for node in approved_detail["graph"]["nodes"])
 
     reject_target = next(item for item in approved_detail["ontology_candidates"] if item["status"] == "pending" and item["id"] != candidate["id"])
@@ -187,8 +187,40 @@ def test_ontology_candidate_approval_rejection_and_graph_diff_persist(tmp_path, 
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
     workspace_store._LOADED_CUSTOM_PATH = None
     fresh = TestClient(create_app()).get("/api/workspaces/royal-mystery").json()
-    assert any(item["id"] == candidate["id"] and item["status"] == "approved" for item in fresh["ontology_candidates"])
-    assert any(item["id"] == reject_target["id"] and item["status"] == "rejected" for item in fresh["ontology_candidates"])
+    assert not any(item["id"] in {candidate["id"], reject_target["id"]} for item in fresh["ontology_candidates"])
+
+
+def test_ontology_agent_chat_extracts_pending_candidates_from_full_context(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
+    workspace_store._CUSTOM_WORKSPACES.clear()
+    workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
+    workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
+    workspace_store._LOADED_CUSTOM_PATH = None
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/api/workspaces/royal-mystery/ontology-agent/chat",
+        json={
+            "prompt": "익명 편지의 발신자를 왕실 서기관으로 추가하고 시온이 독살 정황을 은폐했다는 관계도 후보로 검토해줘",
+            "conversation_history": [{"role": "assistant", "content": "이전에는 북문 밀사를 논의했습니다."}],
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["context"]["ontology"]["entities"]
+    assert payload["context"]["ontology"]["relations"]
+    assert payload["context"]["writings"]
+    assert payload["conversation_history"]
+    assert payload["extracted_candidates"]
+    assert all(candidate["status"] == "pending" for candidate in payload["extracted_candidates"])
+    assert any("왕실 서기관" in candidate["target_name"] for candidate in payload["extracted_candidates"])
+
+    detail = client.get("/api/workspaces/royal-mystery").json()
+    pending_names = {candidate["target_name"] for candidate in detail["ontology_candidates"]}
+    assert any("왕실 서기관" in name for name in pending_names)
 
 
 def test_ontology_candidate_action_requires_known_candidate() -> None:
@@ -239,7 +271,7 @@ def test_next_episode_requires_known_workspace() -> None:
     assert response.status_code == 404
 
 
-def test_paragraph_editor_previews_diff_conflicts_and_applies_version(tmp_path, monkeypatch) -> None:
+def test_writing_ai_editor_uses_full_manuscript_and_ontology_then_applies_version(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
     workspace_store._CUSTOM_WORKSPACES.clear()
     workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
@@ -249,20 +281,23 @@ def test_paragraph_editor_previews_diff_conflicts_and_applies_version(tmp_path, 
     client = TestClient(create_app())
 
     preview = client.post(
-        "/api/workspaces/royal-mystery/writings/episode_royal_02/paragraph-edit",
-        json={"paragraph_index": 0, "instruction": "시온의 동요를 더 선명하게", "apply": False},
+        "/api/workspaces/royal-mystery/writings/episode_royal_02/ai-edit",
+        json={"instruction": "시온의 동요를 더 선명하게", "apply": False},
     )
     assert preview.status_code == 200
     payload = preview.json()
-    assert payload["original_paragraph"].startswith("아린은 북문")
-    assert "시온의 동요를 더 선명하게" in payload["revised_paragraph"]
+    assert payload["original_body"].startswith("아린은 북문")
+    assert "시온의 동요를 더 선명하게" in payload["revised_body"]
     assert payload["diff"]["before"] != payload["diff"]["after"]
+    assert payload["agent_context"]["ontology"]["entities"]
+    assert payload["agent_context"]["manuscript"]["body"].startswith("아린은 북문")
+    assert "ontology_update_candidates" in payload
     assert "conflict_issues" in payload
     assert "writing" not in payload
 
     applied = client.post(
-        "/api/workspaces/royal-mystery/writings/episode_royal_02/paragraph-edit",
-        json={"paragraph_index": 0, "instruction": "시온의 동요를 더 선명하게", "apply": True},
+        "/api/workspaces/royal-mystery/writings/episode_royal_02/ai-edit",
+        json={"instruction": "시온의 동요를 더 선명하게", "apply": True},
     )
     assert applied.status_code == 200
     applied_payload = applied.json()
@@ -328,21 +363,24 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "온톨로지 업데이트 후보" in combined
     assert "승인" in combined
     assert "반려" in combined
-    assert "그래프 diff" in combined
+    assert "그래프 diff" not in combined
     assert "다음 화 작성" in combined
     assert "이전 화 요약" in combined
     assert "미해결 떡밥" in combined
     assert "현재 온톨로지 상태" in combined
     assert "이번 화 목표" in combined
     assert "다음 화 초안 생성" in combined
-    assert "선택 문단 AI 수정" in combined
-    assert "문체 유지" in combined
-    assert "변경 전후 diff" in combined
+    assert "온톨로지 추가 AI Agent" in combined
+    assert "전체 온톨로지와 대화 기록을 함께 전달" in combined
+    assert "AI 수정" in combined
+    assert "선택 문단 AI 수정" not in combined
+    assert "문단 번호" not in combined
     assert "충돌 검사" in combined
     assert "적용" in combined
     assert "취소" in combined
     assert "handleParagraphEdit" in script
-    assert "/paragraph-edit" in script
+    assert "/ai-edit" in script
+    assert "/ontology-agent/chat" in script
     assert "renderNextEpisodeLoop" in script
     assert "/writings/next-episode" in script
     assert "renderOntologyCandidates" in script

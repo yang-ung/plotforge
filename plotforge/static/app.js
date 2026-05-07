@@ -6,6 +6,7 @@ let graphViewState = { chapter: null, filters: new Set(['character', 'faction', 
 let selectedWritingId = null;
 let lastAiArtifact = null;
 let workspaceChatHistory = [];
+let ontologyAgentHistory = [];
 
 const SUMMARY_LABELS = {
   entity_count: '엔티티 수',
@@ -156,14 +157,9 @@ function renderOntologyCandidates(candidates) {
         <p>${escapeHtml(candidate.description || '설명이 없습니다.')}</p>
         <p class="muted">${escapeHtml(candidate.title || '')} · ${candidate.episode || '-'}화 · ${escapeHtml(candidate.change_type || '변화')}</p>
       </div>
-      <div class="graph-diff-box">
-        <strong>그래프 diff</strong>
-        <span>노드 ${candidate.graph_diff.before.node_count} → ${candidate.graph_diff.after.node_count}</span>
-        <span>엣지 ${candidate.graph_diff.before.edge_count} → ${candidate.graph_diff.after.edge_count}</span>
-      </div>
       <div class="candidate-actions">
-        <button type="button" data-candidate-action="approve" data-candidate-id="${escapeHtml(candidate.id)}" ${candidate.status === 'approved' ? 'disabled' : ''}>승인</button>
-        <button class="secondary-button" type="button" data-candidate-action="reject" data-candidate-id="${escapeHtml(candidate.id)}" ${candidate.status === 'rejected' ? 'disabled' : ''}>반려</button>
+        <button type="button" data-candidate-action="approve" data-candidate-id="${escapeHtml(candidate.id)}">승인</button>
+        <button class="secondary-button" type="button" data-candidate-action="reject" data-candidate-id="${escapeHtml(candidate.id)}">반려</button>
       </div>
     </article>
   `).join('');
@@ -548,21 +544,24 @@ function paragraphOptions(body) {
 }
 
 async function handleParagraphEdit(writingId, apply) {
-  const indexNode = document.getElementById(`paragraph-index-${writingId}`);
   const instructionNode = document.getElementById(`paragraph-instruction-${writingId}`);
   const resultNode = document.getElementById(`paragraph-edit-result-${writingId}`);
   const instruction = instructionNode?.value?.trim() || '문체 유지하며 긴장감 강화';
-  if (resultNode) resultNode.innerHTML = '선택 문단을 분석하고 충돌을 검사 중입니다…';
+  if (resultNode) resultNode.innerHTML = '원고 전체와 온톨로지를 함께 분석하고 충돌을 검사 중입니다…';
   try {
-    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/paragraph-edit`, {
+    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/ai-edit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paragraph_index: Number(indexNode?.value || 0), instruction, apply }),
+      body: JSON.stringify({ instruction, apply }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
     if (apply && data.writing) {
       workspacePayload.writings = (workspacePayload.writings || []).map(writing => writing.id === writingId ? data.writing : writing);
+      if (data.ontology_update_candidates?.length) {
+        workspacePayload.ontology_candidates = [...(workspacePayload.ontology_candidates || []), ...data.ontology_update_candidates];
+        renderOntologyCandidates(workspacePayload.ontology_candidates);
+      }
       selectedWritingId = writingId;
       renderWritings(workspacePayload.writings);
       const refreshed = document.getElementById(`paragraph-edit-result-${writingId}`);
@@ -571,18 +570,22 @@ async function handleParagraphEdit(writingId, apply) {
       resultNode.innerHTML = renderParagraphEditResult(data, false);
     }
   } catch (error) {
-    if (resultNode) resultNode.innerHTML = `<div class="card issue">문단 수정 실패: ${escapeHtml(String(error))}</div>`;
+    if (resultNode) resultNode.innerHTML = `<div class="card issue">AI 수정 실패: ${escapeHtml(String(error))}</div>`;
   }
 }
 
 function renderParagraphEditResult(data, applied) {
+  const workflow = data.workflow || ['온톨로지 기반 흐름 구성', '원고 작성', '온톨로지 변화 확인'];
+  const candidates = data.ontology_update_candidates || [];
   return `
     <div class="paragraph-diff-card">
-      <strong>${applied ? '적용 완료' : '변경 전후 diff'}</strong>
+      <strong>${applied ? '적용 완료' : 'AI 수정 미리보기'}</strong>
+      <div class="sequence-strip compact-sequence">${workflow.map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
       <div class="paragraph-diff-grid">
-        <pre><b>수정 전</b>\n${escapeHtml(data.diff?.before || '')}</pre>
-        <pre><b>수정 후</b>\n${escapeHtml(data.diff?.after || '')}</pre>
+        <pre><b>수정 전</b>\n${escapeHtml(data.diff?.before || data.original_body || '')}</pre>
+        <pre><b>수정 후</b>\n${escapeHtml(data.diff?.after || data.revised_body || '')}</pre>
       </div>
+      <div class="list-block"><strong>온톨로지 변화 확인</strong>${candidates.length ? `<ul>${candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추가 후보 없음</p>'}</div>
       <div class="list-block"><strong>충돌 검사</strong>${data.conflict_issues?.length ? `<ul>${data.conflict_issues.map(issue => `<li>${escapeHtml(issue.label || '검사')} · ${escapeHtml(issue.detail || '')}</li>`).join('')}</ul>` : '<p class="muted">충돌 이슈 없음</p>'}</div>
     </div>
   `;
@@ -741,26 +744,25 @@ function renderEpisodeCard(writing) {
           <div class="paragraph-editor-card">
             <div class="section-head compact-section-head">
               <div>
-                <h4>선택 문단 AI 수정</h4>
-                <p class="muted">문체 유지 · 변경 전후 diff · 충돌 검사 후 적용/취소합니다.</p>
+                <h4>AI 수정</h4>
+                <p class="muted">원고 전체와 현재 온톨로지를 함께 전달해 흐름 구성, 원고 작성, 온톨로지 변화 확인을 나누어 검토합니다.</p>
               </div>
             </div>
             <label>
-              문단 번호
-              <select id="paragraph-index-${escapeHtml(writing.id)}">
-                ${paragraphOptions(writing.body)}
-              </select>
-            </label>
-            <label>
               수정 지시
-              <input id="paragraph-instruction-${escapeHtml(writing.id)}" placeholder="예: 감정선을 유지하면서 긴장감을 강화" />
+              <textarea id="paragraph-instruction-${escapeHtml(writing.id)}" rows="4" placeholder="예: 시온의 동요를 더 선명하게 하고, 새 설정 변화가 있으면 후보로 분리"></textarea>
             </label>
+            <div class="sequence-strip compact-sequence">
+              <span>온톨로지 기반 흐름 구성</span>
+              <span>원고 작성</span>
+              <span>온톨로지 변화 확인</span>
+            </div>
             <div class="writing-actions">
-              <button type="button" data-paragraph-edit-id="${escapeHtml(writing.id)}">변경 전후 diff 보기</button>
+              <button type="button" data-paragraph-edit-id="${escapeHtml(writing.id)}">AI 수정 미리보기</button>
               <button type="button" class="secondary-button" data-paragraph-apply-id="${escapeHtml(writing.id)}">적용</button>
               <button type="button" class="secondary-button" data-paragraph-cancel-id="${escapeHtml(writing.id)}">취소</button>
             </div>
-            <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">문단을 선택하고 수정을 요청하세요.</div>
+            <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">수정 지시를 입력하면 원고 전체와 온톨로지를 기준으로 변경안을 만듭니다.</div>
           </div>
           <details class="manuscript-preview">
             <summary>온톨로지 하이라이트 미리보기</summary>
@@ -861,14 +863,17 @@ function populateModelOptions(status) {
   const marketWorkflowSelect = document.getElementById('market-workflow-model');
   const workspaceDesignSelect = document.getElementById('workspace-design-model');
   const workspaceChatSelect = document.getElementById('workspace-chat-model');
+  const ontologyAgentSelect = document.getElementById('ontology-agent-model');
   generateSelect.innerHTML = markup;
   workflowSelect.innerHTML = markup;
   marketWorkflowSelect.innerHTML = markup;
   if (workspaceDesignSelect) workspaceDesignSelect.innerHTML = markup;
   if (workspaceChatSelect) workspaceChatSelect.innerHTML = markup;
+  if (ontologyAgentSelect) ontologyAgentSelect.innerHTML = markup;
   if (status.default_model) generateSelect.value = status.default_model;
   if (status.default_model && workspaceDesignSelect) workspaceDesignSelect.value = status.default_model;
   if (status.default_model && workspaceChatSelect) workspaceChatSelect.value = status.default_model;
+  if (status.default_model && ontologyAgentSelect) ontologyAgentSelect.value = status.default_model;
   const workflowDefault = models.includes('gpt-5.4-mini') ? 'gpt-5.4-mini' : (status.default_model || models[0]);
   workflowSelect.value = workflowDefault;
   marketWorkflowSelect.value = workflowDefault;
@@ -1158,6 +1163,60 @@ async function handleWorkspaceChat(event) {
   }
 }
 
+function renderOntologyAgentResult(payload, userPrompt) {
+  const resultNode = document.getElementById('ontology-agent-result');
+  ontologyAgentHistory = payload.conversation_history || [
+    ...ontologyAgentHistory,
+    { role: 'user', content: userPrompt },
+    { role: 'assistant', content: payload.answer },
+  ];
+  document.getElementById('ontology-agent-meta').textContent = `전체 온톨로지 전달 · 후보 ${payload.extracted_candidates?.length || 0}개 추출`;
+  resultNode.insertAdjacentHTML('afterbegin', `
+    <div class="chat-message user-message"><strong>사용자</strong><p>${escapeHtml(userPrompt)}</p></div>
+    <div class="chat-message assistant-message">
+      <strong>온톨로지 Agent</strong>
+      <p>${escapeHtml(payload.answer)}</p>
+      <div class="sequence-strip compact-sequence">${(payload.workflow || []).map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
+      <div class="list-block"><strong>추출된 업데이트 후보</strong>${payload.extracted_candidates?.length ? `<ul>${payload.extracted_candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추출 후보 없음</p>'}</div>
+    </div>
+  `);
+  if (payload.extracted_candidates?.length) {
+    const byId = new Map((workspacePayload.ontology_candidates || []).map(candidate => [candidate.id, candidate]));
+    payload.extracted_candidates.forEach(candidate => byId.set(candidate.id, candidate));
+    workspacePayload.ontology_candidates = Array.from(byId.values());
+    renderOntologyCandidates(workspacePayload.ontology_candidates);
+  }
+}
+
+async function handleOntologyAgentChat(event) {
+  event.preventDefault();
+  const button = document.getElementById('ontology-agent-button');
+  const promptNode = document.getElementById('ontology-agent-prompt');
+  const resultNode = document.getElementById('ontology-agent-result');
+  const prompt = promptNode.value.trim();
+  if (!prompt) return;
+  const payload = {
+    prompt,
+    model: document.getElementById('ontology-agent-model')?.value || undefined,
+    conversation_history: ontologyAgentHistory.slice(-8),
+  };
+  button.disabled = true;
+  button.textContent = '온톨로지 분석 중…';
+  document.getElementById('ontology-agent-meta').textContent = '전체 온톨로지를 전달하고 후보를 추출 중입니다…';
+  try {
+    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/ontology-agent/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    renderOntologyAgentResult(data, prompt);
+    promptNode.value = '';
+  } catch (error) {
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">온톨로지 Agent 실패: ${escapeHtml(String(error))}</div>`);
+  } finally {
+    button.disabled = false;
+    button.textContent = '온톨로지 Agent와 대화';
+  }
+}
+
 async function handleWorkspaceDesign(event) {
   event.preventDefault();
   const button = document.getElementById('workspace-design-button');
@@ -1305,6 +1364,7 @@ async function boot() {
   document.getElementById('generator-form').addEventListener('submit', handleGenerate);
   document.getElementById('workspace-design-form').addEventListener('submit', handleWorkspaceDesign);
   document.getElementById('workspace-chat-form').addEventListener('submit', handleWorkspaceChat);
+  document.getElementById('ontology-agent-form').addEventListener('submit', handleOntologyAgentChat);
   document.getElementById('scene-workflow-form').addEventListener('submit', handleSceneWorkflow);
   document.getElementById('market-workflow-form').addEventListener('submit', handleMarketWorkflow);
   document.getElementById('next-episode-form').addEventListener('submit', handleNextEpisode);

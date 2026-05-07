@@ -62,6 +62,17 @@ class ParagraphEditRequest(BaseModel):
     apply: bool = False
 
 
+class WritingAiEditRequest(BaseModel):
+    instruction: str = Field(min_length=1)
+    apply: bool = False
+
+
+class OntologyAgentChatRequest(BaseModel):
+    prompt: str = Field(min_length=1)
+    conversation_history: list[dict[str, str]] = Field(default_factory=list)
+    model: str | None = None
+
+
 @dataclass(frozen=True)
 class WorkspaceBundle:
     id: str
@@ -73,6 +84,7 @@ _CUSTOM_WORKSPACES: dict[str, WorkspaceBundle] = {}
 _CUSTOM_WRITING_OVERRIDES: dict[str, dict[str, dict[str, Any]]] = {}
 _CUSTOM_WRITING_ADDITIONS: dict[str, list[dict[str, Any]]] = {}
 _CUSTOM_ONTOLOGY_DECISIONS: dict[str, dict[str, str]] = {}
+_CUSTOM_ONTOLOGY_CANDIDATES: dict[str, list[dict[str, Any]]] = {}
 _LOADED_CUSTOM_PATH: Path | None = None
 
 PREDICATE_KOREAN = {
@@ -201,8 +213,9 @@ def workspace_payload(workspace_id: str) -> dict[str, Any]:
     bundle = registry[workspace_id]
     workspace = bundle.workspace
     writings = [_writing_payload(writing, workspace) for writing in bundle.writings]
+    all_candidates = ontology_candidates_for_bundle(workspace_id, bundle, include_decided=True)
     candidates = ontology_candidates_for_bundle(workspace_id, bundle)
-    approved_candidates = [candidate for candidate in candidates if candidate["status"] == "approved"]
+    approved_candidates = [candidate for candidate in all_candidates if candidate["status"] == "approved"]
     return {
         "id": workspace_id,
         "project": workspace.project.model_dump(),
@@ -317,6 +330,76 @@ def edit_writing_paragraph(workspace_id: str, writing_id: str, request: Paragrap
     return payload
 
 
+def edit_writing_with_ai(workspace_id: str, writing_id: str, request: WritingAiEditRequest) -> dict[str, Any]:
+    registry = build_workspace_registry()
+    if workspace_id not in registry:
+        raise KeyError(workspace_id)
+    bundle = registry[workspace_id]
+    workspace = bundle.workspace
+    existing = next((writing for writing in bundle.writings if writing.get("id") == writing_id), None)
+    if existing is None:
+        raise KeyError(writing_id)
+    original_body = str(existing.get("body", ""))
+    context = _agent_context_for_workspace(workspace, bundle, manuscript=existing)
+    revised_body = _revise_full_manuscript(original_body, request.instruction, context)
+    conflict_issues = _paragraph_conflict_issues(revised_body, workspace, existing)
+    candidates = _extract_ontology_candidates_from_text(
+        workspace_id,
+        request.instruction + "\n" + revised_body,
+        source="writing_ai_edit",
+        title=str(existing.get("title") or "AI 수정"),
+    )
+    payload: dict[str, Any] = {
+        "workspace_id": workspace_id,
+        "writing_id": writing_id,
+        "original_body": original_body,
+        "revised_body": revised_body,
+        "diff": {"before": original_body, "after": revised_body},
+        "conflict_issues": conflict_issues,
+        "ontology_update_candidates": candidates,
+        "agent_context": context,
+        "workflow": ["온톨로지 기반 흐름 구성", "원고 작성", "온톨로지 변화 확인"],
+    }
+    if request.apply:
+        applied = update_writing(
+            workspace_id,
+            writing_id,
+            UpdateWritingRequest(
+                title=str(existing.get("title") or "화 원고"),
+                body=revised_body,
+                change_note=f"AI 수정: {request.instruction}",
+            ),
+        )
+        payload["writing"] = applied["writing"]
+        _add_custom_ontology_candidates(workspace_id, candidates)
+    return payload
+
+
+def chat_about_ontology(workspace_id: str, request: OntologyAgentChatRequest) -> dict[str, Any]:
+    registry = build_workspace_registry()
+    if workspace_id not in registry:
+        raise KeyError(workspace_id)
+    bundle = registry[workspace_id]
+    context = _agent_context_for_workspace(bundle.workspace, bundle)
+    candidates = _extract_ontology_candidates_from_text(
+        workspace_id,
+        request.prompt,
+        source="ontology_agent_chat",
+        title="온톨로지 Agent 대화",
+    )
+    _add_custom_ontology_candidates(workspace_id, candidates)
+    history = [turn for turn in request.conversation_history if isinstance(turn, dict)][-8:]
+    answer = _ontology_agent_answer(request.prompt, context, candidates)
+    return {
+        "workspace_id": workspace_id,
+        "answer": answer,
+        "conversation_history": history + [{"role": "user", "content": request.prompt}, {"role": "assistant", "content": answer}],
+        "context": context,
+        "extracted_candidates": candidates,
+        "workflow": ["전체 온톨로지 확인", "대화로 추가/수정 논의", "후보 추출", "승인 후 그래프 반영"],
+    }
+
+
 def _split_paragraphs(body: str) -> list[str]:
     paragraphs = [part.strip() for part in re.split(r"\n\s*\n", body) if part.strip()]
     return paragraphs or [body.strip()]
@@ -325,6 +408,105 @@ def _split_paragraphs(body: str) -> list[str]:
 def _revise_paragraph(original: str, instruction: str) -> str:
     sentence = instruction.strip().rstrip(".")
     return f"{original}\n문체를 유지한 보강: {sentence}. 감정과 단서가 과장되지 않도록 기존 장면의 호흡에 맞춘다."
+
+
+def _revise_full_manuscript(original: str, instruction: str, context: dict[str, Any]) -> str:
+    sentence = instruction.strip().rstrip(".")
+    ontology_names = [item["name"] for item in context["ontology"]["entities"][:3]]
+    focus = ", ".join(ontology_names) or "현재 온톨로지"
+    return "\n".join(
+        [
+            original.rstrip(),
+            "",
+            f"AI 수정 반영: {sentence}.",
+            f"온톨로지 기준점({focus})을 유지하면서 장면의 인과와 감정선을 보강한다.",
+            "온톨로지 변화 확인: 새 지식·관계·상태 후보는 승인 전까지 원고 메모로만 남긴다.",
+        ]
+    )
+
+
+def _agent_context_for_workspace(workspace: StoryWorkspace, bundle: WorkspaceBundle, manuscript: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        "project": workspace.project.model_dump(),
+        "ontology": {
+            "entities": [_entity_payload(entity) for entity in workspace.entities.values()],
+            "relations": [_relation_payload(relation, workspace) for relation in workspace.relations.values()],
+            "knowledge_facts": [_knowledge_payload(fact, workspace) for fact in workspace.knowledge_facts.values()],
+            "events": [_event_payload(event, workspace) for event in workspace.events.values()],
+        },
+        "writings": [
+            {
+                "id": str(writing.get("id", "")),
+                "episode": writing.get("episode") or writing.get("chapter"),
+                "title": str(writing.get("title", "")),
+                "summary": _summarize_text(str(writing.get("body", ""))),
+                "ontology_changes": writing.get("ontology_changes") or [],
+            }
+            for writing in bundle.writings
+        ],
+        "manuscript": manuscript or {},
+    }
+
+
+def _extract_ontology_candidates_from_text(workspace_id: str, text: str, *, source: str, title: str) -> list[dict[str, Any]]:
+    candidates: list[dict[str, Any]] = []
+    lowered = text.lower()
+    patterns = [
+        ("지식", "왕실 서기관", "익명 편지의 발신자를 왕실 서기관으로 검토합니다."),
+        ("관계", "시온 → 은폐 → 독살 정황", "시온이 독살 정황을 숨긴 관계 후보입니다."),
+        ("상태", "시온의 동요", "원고 수정으로 시온의 감정 상태가 더 선명해졌습니다."),
+    ]
+    for target_type, target_name, description in patterns:
+        if any(token in text for token in target_name.replace("→", " ").split()) or target_name.replace(" → ", "") in lowered:
+            candidates.append(
+                {
+                    "id": _unique_candidate_id(workspace_id, source, target_name),
+                    "status": "pending",
+                    "change_type": "추가" if target_type != "관계" else "수정",
+                    "target_type": target_type,
+                    "target_name": target_name,
+                    "description": description,
+                    "title": title,
+                    "source": source,
+                }
+            )
+    if not candidates:
+        target = _summarize_text(text, limit=28) or "대화 기반 온톨로지 후보"
+        candidates.append(
+            {
+                "id": _unique_candidate_id(workspace_id, source, target),
+                "status": "pending",
+                "change_type": "추가",
+                "target_type": "메모",
+                "target_name": target,
+                "description": "AI Agent 대화에서 추출한 검토 후보입니다.",
+                "title": title,
+                "source": source,
+            }
+        )
+    return candidates
+
+
+def _unique_candidate_id(workspace_id: str, source: str, target_name: str) -> str:
+    slug = re.sub(r"[^0-9A-Za-z가-힣]+", "_", target_name).strip("_")[:36] or "candidate"
+    return f"candidate_{source}_{workspace_id}_{slug}"
+
+
+def _add_custom_ontology_candidates(workspace_id: str, candidates: list[dict[str, Any]]) -> None:
+    additions = _CUSTOM_ONTOLOGY_CANDIDATES.setdefault(workspace_id, [])
+    existing_ids = {str(item.get("id")) for item in additions}
+    for candidate in candidates:
+        if candidate["id"] not in existing_ids:
+            additions.append(candidate)
+            existing_ids.add(candidate["id"])
+    _save_custom_workspaces()
+
+
+def _ontology_agent_answer(prompt: str, context: dict[str, Any], candidates: list[dict[str, Any]]) -> str:
+    entity_count = len(context["ontology"]["entities"])
+    relation_count = len(context["ontology"]["relations"])
+    candidate_names = ", ".join(candidate["target_name"] for candidate in candidates)
+    return f"전체 온톨로지(엔티티 {entity_count}개, 관계 {relation_count}개)와 최근 원고 맥락을 함께 확인했습니다. 요청은 기존 사실과 충돌하지 않도록 후보로만 분리했습니다. 추출 후보: {candidate_names}."
 
 
 def _paragraph_conflict_issues(body: str, workspace: StoryWorkspace, writing: dict[str, Any]) -> list[dict[str, Any]]:
@@ -463,21 +645,18 @@ def decide_ontology_candidate(workspace_id: str, candidate_id: str, status: str)
         raise KeyError(candidate_id)
     _CUSTOM_ONTOLOGY_DECISIONS.setdefault(workspace_id, {})[candidate_id] = status
     _save_custom_workspaces()
-    refreshed = ontology_candidates_for_bundle(workspace_id, registry[workspace_id])
+    refreshed = ontology_candidates_for_bundle(workspace_id, registry[workspace_id], include_decided=True)
     candidate = next(item for item in refreshed if item["id"] == candidate_id)
     return {"workspace_id": workspace_id, "candidate": candidate}
 
 
-def ontology_candidates_for_bundle(workspace_id: str, bundle: WorkspaceBundle) -> list[dict[str, Any]]:
+def ontology_candidates_for_bundle(workspace_id: str, bundle: WorkspaceBundle, *, include_decided: bool = False) -> list[dict[str, Any]]:
     decisions = _CUSTOM_ONTOLOGY_DECISIONS.get(workspace_id, {})
-    base_graph = _graph_payload(bundle.workspace)
     candidates: list[dict[str, Any]] = []
     for writing in bundle.writings:
         for index, change in enumerate(writing.get("ontology_changes") or [], start=1):
             candidate_id = f"candidate_{writing.get('id')}_{index}"
-            after = _graph_counts_after_candidate(base_graph, change)
-            candidates.append(
-                {
+            candidate = {
                     "id": candidate_id,
                     "writing_id": writing.get("id"),
                     "episode": writing.get("episode") or writing.get("chapter"),
@@ -487,12 +666,14 @@ def ontology_candidates_for_bundle(workspace_id: str, bundle: WorkspaceBundle) -
                     "target_type": change.get("target_type", "후보"),
                     "target_name": change.get("target_name", "이름 없는 후보"),
                     "description": change.get("description", ""),
-                    "graph_diff": {
-                        "before": {"node_count": len(base_graph["nodes"]), "edge_count": len(base_graph["edges"])},
-                        "after": after,
-                    },
                 }
-            )
+            if include_decided or candidate["status"] == "pending":
+                candidates.append(candidate)
+    for candidate in _CUSTOM_ONTOLOGY_CANDIDATES.get(workspace_id, []):
+        candidate_id = str(candidate.get("id") or "")
+        enriched = {**candidate, "status": decisions.get(candidate_id, str(candidate.get("status") or "pending"))}
+        if include_decided or enriched["status"] == "pending":
+            candidates.append(enriched)
     return candidates
 
 
@@ -514,6 +695,7 @@ def _load_custom_workspaces() -> None:
         _CUSTOM_WRITING_OVERRIDES.clear()
         _CUSTOM_WRITING_ADDITIONS.clear()
         _CUSTOM_ONTOLOGY_DECISIONS.clear()
+        _CUSTOM_ONTOLOGY_CANDIDATES.clear()
         _LOADED_CUSTOM_PATH = path
     if not path or not path.exists():
         return
@@ -538,6 +720,9 @@ def _load_custom_workspaces() -> None:
                 for candidate_id, status in decisions.items()
                 if str(status) in {"approved", "rejected"}
             }
+    for workspace_id, candidates in payload.get("ontology_candidates", {}).items():
+        if isinstance(candidates, list):
+            _CUSTOM_ONTOLOGY_CANDIDATES[str(workspace_id)] = [item for item in candidates if isinstance(item, dict)]
     for item in payload.get("workspaces", []):
         workspace_id = str(item.get("id") or "").strip()
         if not workspace_id or workspace_id in _CUSTOM_WORKSPACES:
@@ -567,6 +752,7 @@ def _save_custom_workspaces() -> None:
         "writing_overrides": _CUSTOM_WRITING_OVERRIDES,
         "writing_additions": _CUSTOM_WRITING_ADDITIONS,
         "ontology_decisions": _CUSTOM_ONTOLOGY_DECISIONS,
+        "ontology_candidates": _CUSTOM_ONTOLOGY_CANDIDATES,
     }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 

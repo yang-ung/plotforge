@@ -23,13 +23,17 @@ from plotforge.ontology import StoryWorkspace, build_demo_workspace
 from plotforge.workspaces import (
     CreateWorkspaceRequest,
     NextEpisodeRequest,
+    OntologyAgentChatRequest,
     ParagraphEditRequest,
     UpdateWritingRequest,
+    WritingAiEditRequest,
     WritingTextRequest,
     analyze_text,
     build_workspace_registry,
+    chat_about_ontology,
     create_workspace,
     decide_ontology_candidate,
+    edit_writing_with_ai,
     edit_writing_paragraph,
     generate_next_episode,
     list_workspaces,
@@ -128,6 +132,20 @@ def create_app(
             return edit_writing_paragraph(workspace_id, writing_id, request)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace, writing, or paragraph not found") from None
+
+    @app.post("/api/workspaces/{workspace_id}/writings/{writing_id}/ai-edit")
+    def edit_workspace_writing_with_ai(workspace_id: str, writing_id: str, request: WritingAiEditRequest) -> dict:
+        try:
+            return edit_writing_with_ai(workspace_id, writing_id, request)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace or writing not found") from None
+
+    @app.post("/api/workspaces/{workspace_id}/ontology-agent/chat")
+    def chat_workspace_ontology_agent(workspace_id: str, request: OntologyAgentChatRequest) -> dict:
+        try:
+            return chat_about_ontology(workspace_id, request)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace not found") from None
 
     @app.put("/api/workspaces/{workspace_id}/writings/{writing_id}")
     def update_workspace_writing(workspace_id: str, writing_id: str, request: UpdateWritingRequest) -> dict:

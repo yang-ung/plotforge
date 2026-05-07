@@ -127,6 +127,35 @@
         <div id="project"></div>
       </section>
 
+      <section id="ontology-agent-section" class="panel ai-panel tab-panel is-hidden" data-tab-panel="ontology">
+        <div class="section-head">
+          <div>
+            <h2>온톨로지 추가 AI Agent</h2>
+            <p class="muted">AI 집필 탭의 설정 생성 흐름을 온톨로지 탭으로 옮겼습니다. 전체 온톨로지와 대화 기록을 함께 전달해 이어지는 설정을 구성하고, 답변에서 업데이트 후보를 추출합니다.</p>
+          </div>
+          <div class="status-pill">온톨로지 기반 흐름 구성 → 후보 추출 → 승인</div>
+        </div>
+        <div class="generator-grid ontology-agent-grid">
+          <form id="ontology-agent-form" class="generator-form">
+            <label>
+              추가/수정하고 싶은 설정
+              <textarea id="ontology-agent-prompt" rows="7" placeholder="예: 익명 편지의 발신자를 왕실 서기관으로 추가하고, 시온이 독살 정황을 은폐했다는 관계를 후보로 검토해줘."></textarea>
+            </label>
+            <label>
+              모델
+              <select id="ontology-agent-model"></select>
+            </label>
+            <button id="ontology-agent-button" type="submit">온톨로지 Agent와 대화</button>
+          </form>
+          <div>
+            <div id="ontology-agent-meta" class="muted"></div>
+            <div id="ontology-agent-result" class="chat-thread stack">
+              <div class="card ghost-card">현재 작품의 인물·세력·장소·관계·지식·사건과 화별 원고 요약을 항상 함께 전달합니다. Agent 답변 뒤에는 승인 가능한 온톨로지 업데이트 후보가 자동으로 분리됩니다.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="panel tab-panel is-hidden" data-tab-panel="ontology">
         <h2>온톨로지 요약</h2>
         <div id="summary" class="stats"></div>
@@ -136,9 +165,9 @@
         <div class="section-head">
           <div>
             <h2>온톨로지 업데이트 후보</h2>
-            <p class="muted">AI/편집자가 제안한 변화는 바로 DB에 반영하지 않고, 승인 또는 반려 후 그래프 diff로 확인합니다.</p>
+            <p class="muted">AI/편집자가 제안한 변화는 바로 DB에 반영하지 않고, 검토 대기 후보만 보여줍니다. 승인/반려한 항목은 이 목록에서 제거됩니다.</p>
           </div>
-          <div class="status-pill">승인 · 반려 · 그래프 diff</div>
+          <div class="status-pill">검토 대기만 표시</div>
         </div>
         <div id="ontology-candidates" class="candidate-list"></div>
       </section>
@@ -156,7 +185,6 @@
             <label>
               생성 유형
               <select id="mode" name="mode">
-                <option value="setting">설정 생성</option>
                 <option value="scene">장면 집필</option>
               </select>
             </label>

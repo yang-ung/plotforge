@@ -321,6 +321,7 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
 
     html = client.get("/").text
     script = client.get("/static/app.js").text
+    styles = client.get("/static/styles.css").text
     combined = html + "\n" + script
 
     assert "소설 온톨로지 작업실" in combined
@@ -381,6 +382,12 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "handleParagraphEdit" in script
     assert "/ai-edit" in script
     assert "/ontology-agent/chat" in script
+    assert "ontology-agent-model-buttons" in html
+    assert "renderOntologyAgentModelChoices" in script
+    assert "data-ontology-agent-model" in script
+    assert "requestSubmit()" in script
+    assert "visually-hidden-select" in styles
+    assert "model-choice.active" in styles
     assert "renderNextEpisodeLoop" in script
     assert "/writings/next-episode" in script
     assert "renderOntologyCandidates" in script

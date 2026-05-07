@@ -874,9 +874,38 @@ function populateModelOptions(status) {
   if (status.default_model && workspaceDesignSelect) workspaceDesignSelect.value = status.default_model;
   if (status.default_model && workspaceChatSelect) workspaceChatSelect.value = status.default_model;
   if (status.default_model && ontologyAgentSelect) ontologyAgentSelect.value = status.default_model;
+  renderOntologyAgentModelChoices(models, ontologyAgentSelect?.value || status.default_model || models[0]);
   const workflowDefault = models.includes('gpt-5.4-mini') ? 'gpt-5.4-mini' : (status.default_model || models[0]);
   workflowSelect.value = workflowDefault;
   marketWorkflowSelect.value = workflowDefault;
+}
+
+function renderOntologyAgentModelChoices(models, selectedModel) {
+  const select = document.getElementById('ontology-agent-model');
+  const container = document.getElementById('ontology-agent-model-buttons');
+  if (!select || !container) return;
+  const selected = models.includes(selectedModel) ? selectedModel : models[0];
+  select.value = selected;
+  container.innerHTML = models.map(model => `
+    <button
+      type="button"
+      class="model-choice ${model === selected ? 'active' : ''}"
+      data-ontology-agent-model="${escapeHtml(model)}"
+      role="radio"
+      aria-checked="${model === selected ? 'true' : 'false'}"
+    >${escapeHtml(model)}</button>
+  `).join('');
+  container.querySelectorAll('[data-ontology-agent-model]').forEach(button => {
+    button.addEventListener('click', () => {
+      const model = button.dataset.ontologyAgentModel;
+      select.value = model;
+      container.querySelectorAll('[data-ontology-agent-model]').forEach(item => {
+        const active = item.dataset.ontologyAgentModel === model;
+        item.classList.toggle('active', active);
+        item.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    });
+  });
 }
 
 function initializeSceneDefaults(payload) {
@@ -1365,6 +1394,9 @@ async function boot() {
   document.getElementById('workspace-design-form').addEventListener('submit', handleWorkspaceDesign);
   document.getElementById('workspace-chat-form').addEventListener('submit', handleWorkspaceChat);
   document.getElementById('ontology-agent-form').addEventListener('submit', handleOntologyAgentChat);
+  document.getElementById('ontology-agent-button').addEventListener('click', () => {
+    document.getElementById('ontology-agent-form').requestSubmit();
+  });
   document.getElementById('scene-workflow-form').addEventListener('submit', handleSceneWorkflow);
   document.getElementById('market-workflow-form').addEventListener('submit', handleMarketWorkflow);
   document.getElementById('next-episode-form').addEventListener('submit', handleNextEpisode);

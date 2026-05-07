@@ -22,11 +22,13 @@ from plotforge.codex import (
 from plotforge.ontology import StoryWorkspace, build_demo_workspace
 from plotforge.workspaces import (
     CreateWorkspaceRequest,
+    UpdateWritingRequest,
     WritingTextRequest,
     analyze_text,
     build_workspace_registry,
     create_workspace,
     list_workspaces,
+    update_writing,
     workspace_payload as registry_workspace_payload,
 )
 
@@ -107,6 +109,13 @@ def create_app(
             return analyze_text(workspace_id, request)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace not found") from None
+
+    @app.put("/api/workspaces/{workspace_id}/writings/{writing_id}")
+    def update_workspace_writing(workspace_id: str, writing_id: str, request: UpdateWritingRequest) -> dict:
+        try:
+            return update_writing(workspace_id, writing_id, request)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace or writing not found") from None
 
     @app.get("/api/workspace")
     def workspace_payload() -> dict:

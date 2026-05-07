@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 import re
 from typing import Any
@@ -44,6 +45,12 @@ class WritingTextRequest(BaseModel):
     scene_id: str | None = None
 
 
+class UpdateWritingRequest(BaseModel):
+    title: str = Field(min_length=1)
+    body: str = Field(min_length=1)
+    change_note: str = Field(default="사용자 원고 저장")
+
+
 @dataclass(frozen=True)
 class WorkspaceBundle:
     id: str
@@ -52,6 +59,8 @@ class WorkspaceBundle:
 
 
 _CUSTOM_WORKSPACES: dict[str, WorkspaceBundle] = {}
+_CUSTOM_WRITING_OVERRIDES: dict[str, dict[str, dict[str, Any]]] = {}
+_LOADED_CUSTOM_PATH: Path | None = None
 
 PREDICATE_KOREAN = {
     "member_of": "소속",
@@ -156,6 +165,7 @@ def build_workspace_registry() -> dict[str, WorkspaceBundle]:
         ),
     }
     registry.update(_CUSTOM_WORKSPACES)
+    _apply_writing_overrides(registry)
     return registry
 
 
@@ -216,6 +226,41 @@ def create_workspace(request: CreateWorkspaceRequest) -> dict[str, Any]:
     return workspace_payload(workspace_id)
 
 
+def update_writing(workspace_id: str, writing_id: str, request: UpdateWritingRequest) -> dict[str, Any]:
+    registry = build_workspace_registry()
+    if workspace_id not in registry:
+        raise KeyError(workspace_id)
+    bundle = registry[workspace_id]
+    existing = next((writing for writing in bundle.writings if writing.get("id") == writing_id), None)
+    if existing is None:
+        raise KeyError(writing_id)
+
+    prior_versions = list(existing.get("versions") or [])
+    current_revision = int(existing.get("revision") or len(prior_versions) + 1)
+    version_entry = {
+        "revision": current_revision,
+        "title": existing.get("title", ""),
+        "body": existing.get("body", ""),
+        "saved_at": _utc_now_iso(),
+        "change_note": request.change_note or "사용자 원고 저장",
+    }
+    updated = {
+        **existing,
+        "title": request.title,
+        "body": request.body,
+        "revision": current_revision + 1,
+        "updated_at": _utc_now_iso(),
+        "versions": [version_entry, *prior_versions],
+    }
+    _CUSTOM_WRITING_OVERRIDES.setdefault(workspace_id, {})[writing_id] = updated
+    _save_custom_workspaces()
+    workspace = bundle.workspace
+    return {
+        "workspace_id": workspace_id,
+        "writing": _writing_payload(updated, workspace),
+    }
+
+
 
 def _custom_workspace_path() -> Path | None:
     raw = os.environ.get("PLOTFORGE_CUSTOM_WORKSPACES_PATH", "").strip()
@@ -228,13 +273,25 @@ def _custom_workspace_path() -> Path | None:
 
 
 def _load_custom_workspaces() -> None:
+    global _LOADED_CUSTOM_PATH
     path = _custom_workspace_path()
+    if path != _LOADED_CUSTOM_PATH:
+        _CUSTOM_WORKSPACES.clear()
+        _CUSTOM_WRITING_OVERRIDES.clear()
+        _LOADED_CUSTOM_PATH = path
     if not path or not path.exists():
         return
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return
+    for workspace_id, overrides in payload.get("writing_overrides", {}).items():
+        if isinstance(overrides, dict):
+            _CUSTOM_WRITING_OVERRIDES[str(workspace_id)] = {
+                str(writing_id): writing
+                for writing_id, writing in overrides.items()
+                if isinstance(writing, dict)
+            }
     for item in payload.get("workspaces", []):
         workspace_id = str(item.get("id") or "").strip()
         if not workspace_id or workspace_id in _CUSTOM_WORKSPACES:
@@ -260,9 +317,27 @@ def _save_custom_workspaces() -> None:
                 "writings": bundle.writings,
             }
             for bundle in _CUSTOM_WORKSPACES.values()
-        ]
+        ],
+        "writing_overrides": _CUSTOM_WRITING_OVERRIDES,
     }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _apply_writing_overrides(registry: dict[str, WorkspaceBundle]) -> None:
+    for workspace_id, overrides in _CUSTOM_WRITING_OVERRIDES.items():
+        bundle = registry.get(workspace_id)
+        if not bundle:
+            continue
+        by_id = {str(writing.get("id")): dict(writing) for writing in bundle.writings}
+        for writing_id, override in overrides.items():
+            if writing_id in by_id:
+                by_id[writing_id] = {**by_id[writing_id], **override}
+        bundle.writings[:] = list(by_id.values())
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
 
 def _workspace_from_request(workspace_id: str, request: CreateWorkspaceRequest) -> StoryWorkspace:
     characters = [_character_from_text(index, text) for index, text in enumerate(request.characters[:4], start=1)]
@@ -455,9 +530,12 @@ def _issue_payload(issue: dict[str, Any], workspace: StoryWorkspace) -> dict[str
 
 
 def _writing_payload(writing: dict[str, Any], workspace: StoryWorkspace) -> dict[str, Any]:
+    versions = writing.get("versions") if isinstance(writing.get("versions"), list) else []
     return {
         **writing,
         "episode": int(writing.get("episode") or writing.get("chapter") or 0),
+        "revision": int(writing.get("revision") or len(versions) + 1),
+        "versions": versions,
         "ontology_changes": writing.get("ontology_changes", []),
         "impact": _impact_for_text(str(writing.get("body", "")), workspace),
     }

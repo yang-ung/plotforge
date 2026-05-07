@@ -434,6 +434,43 @@ function renderWritings(writings) {
       renderGraph(workspacePayload.graph);
     });
   });
+  node.querySelectorAll('[data-save-writing-id]').forEach(button => {
+    button.addEventListener('click', () => saveWritingDraft(button.dataset.saveWritingId));
+  });
+}
+
+async function saveWritingDraft(writingId) {
+  const titleNode = document.getElementById(`writing-title-${writingId}`);
+  const bodyNode = document.getElementById(`writing-body-${writingId}`);
+  const noteNode = document.getElementById(`writing-note-${writingId}`);
+  const statusNode = document.getElementById(`writing-save-status-${writingId}`);
+  const button = document.querySelector(`[data-save-writing-id="${CSS.escape(writingId)}"]`);
+  if (!titleNode || !bodyNode || !activeWorkspaceId) return;
+  if (statusNode) statusNode.textContent = '저장 중...';
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: titleNode.value.trim(),
+        body: bodyNode.value.trim(),
+        change_note: noteNode?.value?.trim() || '사용자 원고 저장',
+      }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    const payload = await response.json();
+    workspacePayload.writings = (workspacePayload.writings || []).map(writing => writing.id === writingId ? payload.writing : writing);
+    selectedWritingId = writingId;
+    renderWritings(workspacePayload.writings);
+    renderGraph(workspacePayload.graph);
+    const refreshedStatus = document.getElementById(`writing-save-status-${writingId}`);
+    if (refreshedStatus) refreshedStatus.textContent = `저장 완료 · 버전 ${payload.writing.revision}`;
+  } catch (error) {
+    if (statusNode) statusNode.textContent = `저장 실패: ${String(error)}`;
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 function syncGraphToWriting(writing) {
@@ -451,6 +488,7 @@ function selectedWritingLabel(chapter) {
 
 function renderEpisodeCard(writing) {
   const changes = writing.ontology_changes || [];
+  const versions = writing.versions || [];
   return `
     <article class="episode-card">
       <div class="episode-header">
@@ -458,6 +496,7 @@ function renderEpisodeCard(writing) {
           <span class="episode-number">${writing.episode ?? writing.chapter ?? '-'}화</span>
           <h3>${escapeHtml(writing.title.replace(/^\d+화 · /, ''))}</h3>
           <p class="muted">연결 장면: ${escapeHtml(sceneDisplayName(writing.scene_id))}</p>
+          <p class="muted">최신 저장본 · 버전 ${writing.revision || 1}</p>
         </div>
         <div class="episode-metrics">
           <span>엔티티 ${writing.impact?.referenced_entities?.length || 0}</span>
@@ -466,7 +505,32 @@ function renderEpisodeCard(writing) {
         </div>
       </div>
       <div class="episode-content">
-        <div class="prose-block manuscript">${highlightOntologyText(writing.body, writing.impact)}</div>
+        <div class="writing-editor-card">
+          <label>
+            회차 제목
+            <input id="writing-title-${escapeHtml(writing.id)}" value="${escapeHtml(writing.title)}" />
+          </label>
+          <label>
+            원고 편집
+            <textarea id="writing-body-${escapeHtml(writing.id)}" rows="12">${escapeHtml(writing.body)}</textarea>
+          </label>
+          <label>
+            저장 메모
+            <input id="writing-note-${escapeHtml(writing.id)}" value="사용자 원고 저장" />
+          </label>
+          <div class="writing-actions">
+            <button type="button" data-save-writing-id="${escapeHtml(writing.id)}">원고 저장</button>
+            <span id="writing-save-status-${escapeHtml(writing.id)}" class="muted">저장하면 이전 본문은 버전 기록에 남습니다.</span>
+          </div>
+          <details class="manuscript-preview">
+            <summary>온톨로지 하이라이트 미리보기</summary>
+            <div class="prose-block manuscript">${highlightOntologyText(writing.body, writing.impact)}</div>
+          </details>
+          <details class="version-history" ${versions.length ? '' : 'open'}>
+            <summary>버전 기록 · ${versions.length}개</summary>
+            ${versions.length ? `<div class="version-list">${versions.map(renderWritingVersion).join('')}</div>` : '<p class="muted">아직 이전 버전이 없습니다.</p>'}
+          </details>
+        </div>
         <aside class="episode-ontology">
           <strong>이 회차의 온톨로지 변화</strong>
           ${changes.length ? `<div class="change-list">${changes.map(renderOntologyChange).join('')}</div>` : '<p class="muted">명시 변화 없음</p>'}
@@ -474,6 +538,17 @@ function renderEpisodeCard(writing) {
         </aside>
       </div>
     </article>
+  `;
+}
+
+function renderWritingVersion(version) {
+  return `
+    <div class="version-item">
+      <strong>버전 ${version.revision} · ${escapeHtml(version.change_note || '저장')}</strong>
+      <p class="muted">${escapeHtml(version.saved_at || '')}</p>
+      <p>${escapeHtml(version.title || '')}</p>
+      <pre>${escapeHtml(version.body || '')}</pre>
+    </div>
   `;
 }
 

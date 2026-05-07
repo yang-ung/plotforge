@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from plotforge import workspaces as workspace_store
 from plotforge.app import create_app
 
 
@@ -67,6 +68,60 @@ def test_analyze_writing_text_reports_entity_relation_and_knowledge_changes() ->
     assert any("왕은 독살되었다" in change["fact"] for change in impact["knowledge_changes"])
 
 
+def test_update_workspace_writing_saves_version_and_persists(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
+    workspace_store._CUSTOM_WORKSPACES.clear()
+    workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
+    workspace_store._LOADED_CUSTOM_PATH = None
+    client = TestClient(create_app())
+
+    response = client.put(
+        "/api/workspaces/royal-mystery/writings/episode_royal_02",
+        json={
+            "title": "2화 · 북문 아래의 재추궁",
+            "body": "아린은 북문에서 시온을 다시 불신했다. 시온은 왕이 독살되었다는 사실을 끝내 인정했다.",
+            "change_note": "시온의 인정 장면을 강화",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["writing"]["title"] == "2화 · 북문 아래의 재추궁"
+    assert payload["writing"]["body"].startswith("아린은 북문에서 시온을 다시 불신했다")
+    assert payload["writing"]["revision"] == 2
+    assert payload["writing"]["versions"][0]["revision"] == 1
+    assert payload["writing"]["versions"][0]["body"].startswith("아린은 북문에서 시온을 불신했다")
+    assert payload["writing"]["versions"][0]["change_note"] == "시온의 인정 장면을 강화"
+    assert payload["writing"]["impact"]["referenced_entities"]
+
+    workspace_store._CUSTOM_WORKSPACES.clear()
+    workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
+    workspace_store._LOADED_CUSTOM_PATH = None
+    fresh_client = TestClient(create_app())
+    fresh = fresh_client.get("/api/workspaces/royal-mystery").json()
+    edited = next(item for item in fresh["writings"] if item["id"] == "episode_royal_02")
+    assert edited["title"] == "2화 · 북문 아래의 재추궁"
+    assert "끝내 인정했다" in edited["body"]
+    assert edited["revision"] == 2
+    assert edited["versions"][0]["revision"] == 1
+
+
+def test_update_workspace_writing_requires_known_workspace_and_episode() -> None:
+    client = TestClient(create_app())
+
+    missing_workspace = client.put(
+        "/api/workspaces/missing/writings/episode_royal_02",
+        json={"title": "수정", "body": "본문"},
+    )
+    missing_episode = client.put(
+        "/api/workspaces/royal-mystery/writings/missing",
+        json={"title": "수정", "body": "본문"},
+    )
+
+    assert missing_workspace.status_code == 404
+    assert missing_episode.status_code == 404
+
+
 def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     client = TestClient(create_app())
 
@@ -103,6 +158,10 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "syncGraphToWriting" in script
     assert "/api/ai/workspaces/chat" in script
     assert "lastAiArtifact" in script
+    assert "/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}" in script
+    assert "원고 저장" in combined
+    assert "버전 기록" in combined
+    assert "최신 저장본" in combined
     assert "팔란티어식 링크 분석" not in combined
     forbidden_ui_fragments = [
         "Story Ontology Workspace",

@@ -1394,7 +1394,8 @@ async function boot() {
   document.getElementById('workspace-design-form').addEventListener('submit', handleWorkspaceDesign);
   document.getElementById('workspace-chat-form').addEventListener('submit', handleWorkspaceChat);
   document.getElementById('ontology-agent-form').addEventListener('submit', handleOntologyAgentChat);
-  document.getElementById('ontology-agent-button').addEventListener('click', () => {
+  document.getElementById('ontology-agent-button').addEventListener('click', event => {
+    event.preventDefault();
     document.getElementById('ontology-agent-form').requestSubmit();
   });
   document.getElementById('scene-workflow-form').addEventListener('submit', handleSceneWorkflow);

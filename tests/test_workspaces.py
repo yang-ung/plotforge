@@ -432,6 +432,7 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "/ai-edit" in script
     assert "/ontology-agent/chat" in script
     assert "ontology-agent-model-buttons" in html
+    assert 'id="ontology-agent-button" type="submit"' in html
     assert "renderOntologyAgentModelChoices" in script
     assert "data-ontology-agent-model" in script
     assert "requestSubmit()" in script

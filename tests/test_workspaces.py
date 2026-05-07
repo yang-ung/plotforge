@@ -122,6 +122,133 @@ def test_update_workspace_writing_requires_known_workspace_and_episode() -> None
     assert missing_episode.status_code == 404
 
 
+def test_ontology_candidate_approval_rejection_and_graph_diff_persist(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
+    workspace_store._CUSTOM_WORKSPACES.clear()
+    workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
+    workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
+    workspace_store._LOADED_CUSTOM_PATH = None
+    client = TestClient(create_app())
+
+    detail = client.get("/api/workspaces/royal-mystery").json()
+    candidates = detail["ontology_candidates"]
+    assert candidates
+    candidate = next(item for item in candidates if item["status"] == "pending")
+    assert candidate["graph_diff"]["after"]["node_count"] >= candidate["graph_diff"]["before"]["node_count"]
+
+    approved = client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{candidate['id']}/approve")
+    assert approved.status_code == 200
+    assert approved.json()["candidate"]["status"] == "approved"
+    approved_detail = client.get("/api/workspaces/royal-mystery").json()
+    assert any(item["id"] == candidate["id"] and item["status"] == "approved" for item in approved_detail["ontology_candidates"])
+    assert any(node.get("candidate_id") == candidate["id"] for node in approved_detail["graph"]["nodes"])
+
+    reject_target = next(item for item in approved_detail["ontology_candidates"] if item["status"] == "pending" and item["id"] != candidate["id"])
+    rejected = client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{reject_target['id']}/reject")
+    assert rejected.status_code == 200
+    assert rejected.json()["candidate"]["status"] == "rejected"
+
+    workspace_store._CUSTOM_WORKSPACES.clear()
+    workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
+    workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
+    workspace_store._LOADED_CUSTOM_PATH = None
+    fresh = TestClient(create_app()).get("/api/workspaces/royal-mystery").json()
+    assert any(item["id"] == candidate["id"] and item["status"] == "approved" for item in fresh["ontology_candidates"])
+    assert any(item["id"] == reject_target["id"] and item["status"] == "rejected" for item in fresh["ontology_candidates"])
+
+
+def test_ontology_candidate_action_requires_known_candidate() -> None:
+    client = TestClient(create_app())
+    missing_workspace = client.post("/api/workspaces/missing/ontology-candidates/candidate/approve")
+    missing_candidate = client.post("/api/workspaces/royal-mystery/ontology-candidates/missing/approve")
+    assert missing_workspace.status_code == 404
+    assert missing_candidate.status_code == 404
+
+
+def test_next_episode_loop_creates_draft_from_previous_context_and_persists(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
+    workspace_store._CUSTOM_WORKSPACES.clear()
+    workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
+    workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
+    workspace_store._LOADED_CUSTOM_PATH = None
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/api/workspaces/royal-mystery/writings/next-episode",
+        json={"episode_goal": "북부파 밀사를 추적하며 시온의 침묵 이유를 드러낸다", "tone": "궁정 미스터리 긴장감"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    draft = payload["writing"]
+    assert draft["episode"] == 3
+    assert draft["title"].startswith("3화")
+    assert "북부파 밀사" in draft["body"]
+    assert "시온" in draft["body"]
+    assert payload["loop_context"]["previous_episode"] == 2
+    assert payload["loop_context"]["unresolved_hooks"]
+    assert draft["ontology_changes"]
+
+    workspace_store._CUSTOM_WORKSPACES.clear()
+    workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
+    workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
+    workspace_store._LOADED_CUSTOM_PATH = None
+    fresh = TestClient(create_app()).get("/api/workspaces/royal-mystery").json()
+    assert any(item["id"] == draft["id"] and item["episode"] == 3 for item in fresh["writings"])
+
+
+def test_next_episode_requires_known_workspace() -> None:
+    client = TestClient(create_app())
+    response = client.post("/api/workspaces/missing/writings/next-episode", json={"episode_goal": "다음 사건"})
+    assert response.status_code == 404
+
+
+def test_paragraph_editor_previews_diff_conflicts_and_applies_version(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
+    workspace_store._CUSTOM_WORKSPACES.clear()
+    workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
+    workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
+    workspace_store._LOADED_CUSTOM_PATH = None
+    client = TestClient(create_app())
+
+    preview = client.post(
+        "/api/workspaces/royal-mystery/writings/episode_royal_02/paragraph-edit",
+        json={"paragraph_index": 0, "instruction": "시온의 동요를 더 선명하게", "apply": False},
+    )
+    assert preview.status_code == 200
+    payload = preview.json()
+    assert payload["original_paragraph"].startswith("아린은 북문")
+    assert "시온의 동요를 더 선명하게" in payload["revised_paragraph"]
+    assert payload["diff"]["before"] != payload["diff"]["after"]
+    assert "conflict_issues" in payload
+    assert "writing" not in payload
+
+    applied = client.post(
+        "/api/workspaces/royal-mystery/writings/episode_royal_02/paragraph-edit",
+        json={"paragraph_index": 0, "instruction": "시온의 동요를 더 선명하게", "apply": True},
+    )
+    assert applied.status_code == 200
+    applied_payload = applied.json()
+    assert applied_payload["writing"]["revision"] == 2
+    assert "시온의 동요를 더 선명하게" in applied_payload["writing"]["body"]
+    assert applied_payload["writing"]["versions"][0]["revision"] == 1
+
+
+def test_paragraph_editor_requires_known_workspace_writing_and_paragraph() -> None:
+    client = TestClient(create_app())
+    missing_workspace = client.post("/api/workspaces/missing/writings/episode_royal_02/paragraph-edit", json={"paragraph_index": 0, "instruction": "수정"})
+    missing_writing = client.post("/api/workspaces/royal-mystery/writings/missing/paragraph-edit", json={"paragraph_index": 0, "instruction": "수정"})
+    missing_paragraph = client.post("/api/workspaces/royal-mystery/writings/episode_royal_02/paragraph-edit", json={"paragraph_index": 99, "instruction": "수정"})
+    assert missing_workspace.status_code == 404
+    assert missing_writing.status_code == 404
+    assert missing_paragraph.status_code == 404
+
+
 def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     client = TestClient(create_app())
 
@@ -162,6 +289,29 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "원고 저장" in combined
     assert "버전 기록" in combined
     assert "최신 저장본" in combined
+    assert "온톨로지 업데이트 후보" in combined
+    assert "승인" in combined
+    assert "반려" in combined
+    assert "그래프 diff" in combined
+    assert "다음 회차 작성" in combined
+    assert "이전 회차 요약" in combined
+    assert "미해결 떡밥" in combined
+    assert "현재 온톨로지 상태" in combined
+    assert "이번 회차 목표" in combined
+    assert "다음 회차 초안 생성" in combined
+    assert "선택 문단 AI 수정" in combined
+    assert "문체 유지" in combined
+    assert "변경 전후 diff" in combined
+    assert "충돌 검사" in combined
+    assert "적용" in combined
+    assert "취소" in combined
+    assert "handleParagraphEdit" in script
+    assert "/paragraph-edit" in script
+    assert "renderNextEpisodeLoop" in script
+    assert "/writings/next-episode" in script
+    assert "renderOntologyCandidates" in script
+    assert "/ontology-candidates/${encodeURIComponent(candidateId)}" in script
+    assert "JSON.stringify({ status })" in script
     assert "팔란티어식 링크 분석" not in combined
     forbidden_ui_fragments = [
         "Story Ontology Workspace",

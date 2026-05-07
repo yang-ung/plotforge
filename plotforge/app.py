@@ -22,11 +22,16 @@ from plotforge.codex import (
 from plotforge.ontology import StoryWorkspace, build_demo_workspace
 from plotforge.workspaces import (
     CreateWorkspaceRequest,
+    NextEpisodeRequest,
+    ParagraphEditRequest,
     UpdateWritingRequest,
     WritingTextRequest,
     analyze_text,
     build_workspace_registry,
     create_workspace,
+    decide_ontology_candidate,
+    edit_writing_paragraph,
+    generate_next_episode,
     list_workspaces,
     update_writing,
     workspace_payload as registry_workspace_payload,
@@ -110,12 +115,46 @@ def create_app(
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace not found") from None
 
+    @app.post("/api/workspaces/{workspace_id}/writings/next-episode")
+    def generate_next_episode_route(workspace_id: str, request: NextEpisodeRequest) -> dict:
+        try:
+            return generate_next_episode(workspace_id, request)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace not found") from None
+
+    @app.post("/api/workspaces/{workspace_id}/writings/{writing_id}/paragraph-edit")
+    def edit_workspace_writing_paragraph(workspace_id: str, writing_id: str, request: ParagraphEditRequest) -> dict:
+        try:
+            return edit_writing_paragraph(workspace_id, writing_id, request)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace, writing, or paragraph not found") from None
+
     @app.put("/api/workspaces/{workspace_id}/writings/{writing_id}")
     def update_workspace_writing(workspace_id: str, writing_id: str, request: UpdateWritingRequest) -> dict:
         try:
             return update_writing(workspace_id, writing_id, request)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace or writing not found") from None
+
+    @app.post("/api/workspaces/{workspace_id}/ontology-candidates/{candidate_id}/{action}")
+    def decide_workspace_ontology_candidate(workspace_id: str, candidate_id: str, action: str) -> dict:
+        status_by_action = {"approve": "approved", "reject": "rejected"}
+        if action not in status_by_action:
+            raise HTTPException(status_code=404, detail="candidate action not found")
+        try:
+            return decide_ontology_candidate(workspace_id, candidate_id, status_by_action[action])
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace or candidate not found") from None
+
+    @app.put("/api/workspaces/{workspace_id}/ontology-candidates/{candidate_id}")
+    def update_workspace_ontology_candidate(workspace_id: str, candidate_id: str, request: dict) -> dict:
+        status = str(request.get("status", ""))
+        if status not in {"approved", "rejected"}:
+            raise HTTPException(status_code=404, detail="candidate action not found")
+        try:
+            return decide_ontology_candidate(workspace_id, candidate_id, status)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace or candidate not found") from None
 
     @app.get("/api/workspace")
     def workspace_payload() -> dict:

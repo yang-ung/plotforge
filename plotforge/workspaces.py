@@ -51,6 +51,17 @@ class UpdateWritingRequest(BaseModel):
     change_note: str = Field(default="사용자 원고 저장")
 
 
+class NextEpisodeRequest(BaseModel):
+    episode_goal: str = Field(min_length=1)
+    tone: str = Field(default="장편 연재 톤")
+
+
+class ParagraphEditRequest(BaseModel):
+    paragraph_index: int = Field(ge=0)
+    instruction: str = Field(min_length=1)
+    apply: bool = False
+
+
 @dataclass(frozen=True)
 class WorkspaceBundle:
     id: str
@@ -60,6 +71,8 @@ class WorkspaceBundle:
 
 _CUSTOM_WORKSPACES: dict[str, WorkspaceBundle] = {}
 _CUSTOM_WRITING_OVERRIDES: dict[str, dict[str, dict[str, Any]]] = {}
+_CUSTOM_WRITING_ADDITIONS: dict[str, list[dict[str, Any]]] = {}
+_CUSTOM_ONTOLOGY_DECISIONS: dict[str, dict[str, str]] = {}
 _LOADED_CUSTOM_PATH: Path | None = None
 
 PREDICATE_KOREAN = {
@@ -188,6 +201,8 @@ def workspace_payload(workspace_id: str) -> dict[str, Any]:
     bundle = registry[workspace_id]
     workspace = bundle.workspace
     writings = [_writing_payload(writing, workspace) for writing in bundle.writings]
+    candidates = ontology_candidates_for_bundle(workspace_id, bundle)
+    approved_candidates = [candidate for candidate in candidates if candidate["status"] == "approved"]
     return {
         "id": workspace_id,
         "project": workspace.project.model_dump(),
@@ -199,7 +214,8 @@ def workspace_payload(workspace_id: str) -> dict[str, Any]:
         "scenes": [_scene_payload(scene, workspace) for scene in workspace.scenes.values()],
         "scene_validation_issues": [_issue_payload(issue, workspace) for issue in workspace.all_scene_issues()],
         "writings": writings,
-        "graph": _graph_payload(workspace),
+        "ontology_candidates": candidates,
+        "graph": _graph_payload(workspace, approved_candidates),
     }
 
 
@@ -261,6 +277,224 @@ def update_writing(workspace_id: str, writing_id: str, request: UpdateWritingReq
     }
 
 
+def edit_writing_paragraph(workspace_id: str, writing_id: str, request: ParagraphEditRequest) -> dict[str, Any]:
+    registry = build_workspace_registry()
+    if workspace_id not in registry:
+        raise KeyError(workspace_id)
+    bundle = registry[workspace_id]
+    workspace = bundle.workspace
+    existing = next((writing for writing in bundle.writings if writing.get("id") == writing_id), None)
+    if existing is None:
+        raise KeyError(writing_id)
+    paragraphs = _split_paragraphs(str(existing.get("body", "")))
+    if request.paragraph_index >= len(paragraphs):
+        raise KeyError(str(request.paragraph_index))
+    original = paragraphs[request.paragraph_index]
+    revised = _revise_paragraph(original, request.instruction)
+    paragraphs[request.paragraph_index] = revised
+    updated_body = "\n\n".join(paragraphs)
+    conflict_issues = _paragraph_conflict_issues(updated_body, workspace, existing)
+    payload: dict[str, Any] = {
+        "workspace_id": workspace_id,
+        "writing_id": writing_id,
+        "paragraph_index": request.paragraph_index,
+        "original_paragraph": original,
+        "revised_paragraph": revised,
+        "diff": {"before": original, "after": revised},
+        "conflict_issues": conflict_issues,
+    }
+    if request.apply:
+        applied = update_writing(
+            workspace_id,
+            writing_id,
+            UpdateWritingRequest(
+                title=str(existing.get("title") or "회차 원고"),
+                body=updated_body,
+                change_note=f"선택 문단 AI 수정: {request.instruction}",
+            ),
+        )
+        payload["writing"] = applied["writing"]
+    return payload
+
+
+def _split_paragraphs(body: str) -> list[str]:
+    paragraphs = [part.strip() for part in re.split(r"\n\s*\n", body) if part.strip()]
+    return paragraphs or [body.strip()]
+
+
+def _revise_paragraph(original: str, instruction: str) -> str:
+    sentence = instruction.strip().rstrip(".")
+    return f"{original}\n문체를 유지한 보강: {sentence}. 감정과 단서가 과장되지 않도록 기존 장면의 호흡에 맞춘다."
+
+
+def _paragraph_conflict_issues(body: str, workspace: StoryWorkspace, writing: dict[str, Any]) -> list[dict[str, Any]]:
+    impact = _impact_for_text(body, workspace)
+    issues: list[dict[str, Any]] = []
+    if not impact["referenced_entities"]:
+        issues.append({"level": "warning", "label": "등장 엔티티 없음", "detail": "수정 문단이 현재 온톨로지 인물/장소를 거의 참조하지 않습니다."})
+    scene_id = str(writing.get("scene_id") or "")
+    if scene_id in workspace.scenes:
+        for issue in workspace.validate_scene(scene_id):
+            issues.append({"level": "warning", "label": ISSUE_KOREAN.get(str(issue.get("code")), str(issue.get("code"))), "detail": str(issue.get("entity_id") or issue)})
+    return issues
+
+
+def generate_next_episode(workspace_id: str, request: NextEpisodeRequest) -> dict[str, Any]:
+    registry = build_workspace_registry()
+    if workspace_id not in registry:
+        raise KeyError(workspace_id)
+    bundle = registry[workspace_id]
+    workspace = bundle.workspace
+    writings = sorted(bundle.writings, key=lambda item: int(item.get("episode") or item.get("chapter") or 0))
+    previous = writings[-1] if writings else {}
+    previous_episode = int(previous.get("episode") or previous.get("chapter") or 0)
+    next_episode = previous_episode + 1
+    writing_id = f"episode_{workspace_id}_{next_episode:02d}"
+    existing_ids = {str(item.get("id")) for item in writings}
+    suffix = 2
+    base_id = writing_id
+    while writing_id in existing_ids:
+        writing_id = f"{base_id}_{suffix}"
+        suffix += 1
+    context = _next_episode_context(workspace, writings, request)
+    draft_body = _next_episode_body(workspace, previous, request, context)
+    draft = {
+        "id": writing_id,
+        "episode": next_episode,
+        "title": f"{next_episode}화 · {request.episode_goal[:24]}",
+        "scene_id": context["suggested_scene_id"],
+        "chapter": next_episode,
+        "body": draft_body,
+        "revision": 1,
+        "updated_at": _utc_now_iso(),
+        "ontology_changes": [
+            {"change_type": "추가", "target_type": "사건", "target_name": f"{next_episode}화 진행 후보", "description": request.episode_goal},
+            {"change_type": "수정", "target_type": "관계", "target_name": context["relationship_focus"], "description": "다음 회차 초안에서 강화하거나 재평가할 관계입니다."},
+        ],
+    }
+    additions = _CUSTOM_WRITING_ADDITIONS.setdefault(workspace_id, [])
+    additions[:] = [item for item in additions if item.get("id") != writing_id]
+    additions.append(draft)
+    _save_custom_workspaces()
+    return {
+        "workspace_id": workspace_id,
+        "writing": _writing_payload(draft, workspace),
+        "loop_context": context,
+    }
+
+
+def _next_episode_context(workspace: StoryWorkspace, writings: list[dict[str, Any]], request: NextEpisodeRequest) -> dict[str, Any]:
+    previous = writings[-1] if writings else {}
+    previous_episode = int(previous.get("episode") or previous.get("chapter") or 0)
+    unresolved_hooks = _unresolved_hooks(workspace, writings, request.episode_goal)
+    ontology_focus = [entity.name for entity in list(workspace.entities.values())[:5]]
+    relation = next(iter(workspace.relations.values()), None)
+    relationship_focus = "관계 후보"
+    if relation:
+        subject = workspace.entities.get(relation.subject_id)
+        obj = workspace.entities.get(relation.object_id)
+        relationship_focus = f"{subject.name if subject else relation.subject_id} → {PREDICATE_KOREAN.get(relation.predicate, relation.predicate)} → {obj.name if obj else relation.object_id}"
+    return {
+        "previous_episode": previous_episode,
+        "previous_summary": _summarize_text(str(previous.get("body", ""))),
+        "current_ontology_state": f"엔티티 {len(workspace.entities)}개 · 관계 {len(workspace.relations)}개 · 지식 {len(workspace.knowledge_facts)}개",
+        "unresolved_hooks": unresolved_hooks,
+        "ontology_focus": ontology_focus,
+        "relationship_focus": relationship_focus,
+        "suggested_scene_id": previous.get("scene_id") or next(iter(workspace.scenes), "scene_opening"),
+        "episode_goal": request.episode_goal,
+        "tone": request.tone,
+    }
+
+
+def _unresolved_hooks(workspace: StoryWorkspace, writings: list[dict[str, Any]], episode_goal: str) -> list[str]:
+    hooks: list[str] = []
+    for writing in writings[-2:]:
+        for change in writing.get("ontology_changes") or []:
+            name = str(change.get("target_name") or "").strip()
+            description = str(change.get("description") or "").strip()
+            if name:
+                hooks.append(name)
+            elif description:
+                hooks.append(description[:32])
+    if not hooks:
+        hooks = [fact.fact for fact in list(workspace.knowledge_facts.values())[:3]]
+    if episode_goal:
+        hooks.insert(0, episode_goal)
+    seen: set[str] = set()
+    unique: list[str] = []
+    for hook in hooks:
+        if hook not in seen:
+            seen.add(hook)
+            unique.append(hook)
+    return unique[:5]
+
+
+def _next_episode_body(workspace: StoryWorkspace, previous: dict[str, Any], request: NextEpisodeRequest, context: dict[str, Any]) -> str:
+    characters = [entity.name for entity in workspace.entities.values() if entity.entity_type == "character"]
+    places = [entity.name for entity in workspace.entities.values() if entity.entity_type == "place"]
+    lead = characters[0] if characters else "주인공"
+    partner = characters[1] if len(characters) > 1 else "상대 인물"
+    place = places[0] if places else "새 무대"
+    hook = context["unresolved_hooks"][0] if context["unresolved_hooks"] else request.episode_goal
+    return "\n".join([
+        f"{lead}은(는) {place}에서 이전 회차의 단서가 아직 끝나지 않았음을 확인했다.",
+        f"이번 회차 목표는 {request.episode_goal}이다. {partner}은(는) 침묵을 유지하지만, {hook} 때문에 더 이상 물러설 수 없다.",
+        f"{request.tone}을 유지하며 장면은 대화, 추적, 짧은 반전의 순서로 전개된다.",
+        f"마지막 문단에서는 {context['relationship_focus']}이(가) 다음 갈등으로 이어지도록 새 단서를 남긴다.",
+    ])
+
+
+def _summarize_text(text: str, limit: int = 90) -> str:
+    collapsed = re.sub(r"\s+", " ", text).strip()
+    if len(collapsed) <= limit:
+        return collapsed
+    return collapsed[:limit].rstrip() + "…"
+
+
+def decide_ontology_candidate(workspace_id: str, candidate_id: str, status: str) -> dict[str, Any]:
+    registry = build_workspace_registry()
+    if workspace_id not in registry:
+        raise KeyError(workspace_id)
+    if status not in {"approved", "rejected"}:
+        raise ValueError(status)
+    candidates = ontology_candidates_for_bundle(workspace_id, registry[workspace_id])
+    if not any(candidate["id"] == candidate_id for candidate in candidates):
+        raise KeyError(candidate_id)
+    _CUSTOM_ONTOLOGY_DECISIONS.setdefault(workspace_id, {})[candidate_id] = status
+    _save_custom_workspaces()
+    refreshed = ontology_candidates_for_bundle(workspace_id, registry[workspace_id])
+    candidate = next(item for item in refreshed if item["id"] == candidate_id)
+    return {"workspace_id": workspace_id, "candidate": candidate}
+
+
+def ontology_candidates_for_bundle(workspace_id: str, bundle: WorkspaceBundle) -> list[dict[str, Any]]:
+    decisions = _CUSTOM_ONTOLOGY_DECISIONS.get(workspace_id, {})
+    base_graph = _graph_payload(bundle.workspace)
+    candidates: list[dict[str, Any]] = []
+    for writing in bundle.writings:
+        for index, change in enumerate(writing.get("ontology_changes") or [], start=1):
+            candidate_id = f"candidate_{writing.get('id')}_{index}"
+            after = _graph_counts_after_candidate(base_graph, change)
+            candidates.append(
+                {
+                    "id": candidate_id,
+                    "writing_id": writing.get("id"),
+                    "episode": writing.get("episode") or writing.get("chapter"),
+                    "title": writing.get("title", ""),
+                    "status": decisions.get(candidate_id, "pending"),
+                    "change_type": change.get("change_type", "추가"),
+                    "target_type": change.get("target_type", "후보"),
+                    "target_name": change.get("target_name", "이름 없는 후보"),
+                    "description": change.get("description", ""),
+                    "graph_diff": {
+                        "before": {"node_count": len(base_graph["nodes"]), "edge_count": len(base_graph["edges"])},
+                        "after": after,
+                    },
+                }
+            )
+    return candidates
+
 
 def _custom_workspace_path() -> Path | None:
     raw = os.environ.get("PLOTFORGE_CUSTOM_WORKSPACES_PATH", "").strip()
@@ -278,6 +512,8 @@ def _load_custom_workspaces() -> None:
     if path != _LOADED_CUSTOM_PATH:
         _CUSTOM_WORKSPACES.clear()
         _CUSTOM_WRITING_OVERRIDES.clear()
+        _CUSTOM_WRITING_ADDITIONS.clear()
+        _CUSTOM_ONTOLOGY_DECISIONS.clear()
         _LOADED_CUSTOM_PATH = path
     if not path or not path.exists():
         return
@@ -291,6 +527,16 @@ def _load_custom_workspaces() -> None:
                 str(writing_id): writing
                 for writing_id, writing in overrides.items()
                 if isinstance(writing, dict)
+            }
+    for workspace_id, additions in payload.get("writing_additions", {}).items():
+        if isinstance(additions, list):
+            _CUSTOM_WRITING_ADDITIONS[str(workspace_id)] = [item for item in additions if isinstance(item, dict)]
+    for workspace_id, decisions in payload.get("ontology_decisions", {}).items():
+        if isinstance(decisions, dict):
+            _CUSTOM_ONTOLOGY_DECISIONS[str(workspace_id)] = {
+                str(candidate_id): str(status)
+                for candidate_id, status in decisions.items()
+                if str(status) in {"approved", "rejected"}
             }
     for item in payload.get("workspaces", []):
         workspace_id = str(item.get("id") or "").strip()
@@ -319,19 +565,26 @@ def _save_custom_workspaces() -> None:
             for bundle in _CUSTOM_WORKSPACES.values()
         ],
         "writing_overrides": _CUSTOM_WRITING_OVERRIDES,
+        "writing_additions": _CUSTOM_WRITING_ADDITIONS,
+        "ontology_decisions": _CUSTOM_ONTOLOGY_DECISIONS,
     }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def _apply_writing_overrides(registry: dict[str, WorkspaceBundle]) -> None:
-    for workspace_id, overrides in _CUSTOM_WRITING_OVERRIDES.items():
+    workspace_ids = set(_CUSTOM_WRITING_OVERRIDES) | set(_CUSTOM_WRITING_ADDITIONS)
+    for workspace_id in workspace_ids:
         bundle = registry.get(workspace_id)
         if not bundle:
             continue
         by_id = {str(writing.get("id")): dict(writing) for writing in bundle.writings}
-        for writing_id, override in overrides.items():
+        for writing_id, override in _CUSTOM_WRITING_OVERRIDES.get(workspace_id, {}).items():
             if writing_id in by_id:
                 by_id[writing_id] = {**by_id[writing_id], **override}
+        for addition in _CUSTOM_WRITING_ADDITIONS.get(workspace_id, []):
+            addition_id = str(addition.get("id") or "")
+            if addition_id and addition_id not in by_id:
+                by_id[addition_id] = dict(addition)
         bundle.writings[:] = list(by_id.values())
 
 
@@ -624,7 +877,7 @@ def _append_pair_relation(changes: list[dict[str, Any]], workspace: StoryWorkspa
     })
 
 
-def _graph_payload(workspace: StoryWorkspace) -> dict[str, Any]:
+def _graph_payload(workspace: StoryWorkspace, approved_candidates: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     entity_nodes = list(workspace.entities.values())
     nodes: list[dict[str, Any]] = []
     edges: list[dict[str, Any]] = []
@@ -717,6 +970,40 @@ def _graph_payload(workspace: StoryWorkspace) -> dict[str, Any]:
             }
         )
 
+    for candidate in approved_candidates or []:
+        node_id = f"approved_{candidate['id']}"
+        nodes.append(
+            {
+                "id": node_id,
+                "name": candidate["target_name"],
+                "type": "knowledge",
+                "type_label": "승인 후보",
+                "summary": candidate.get("description", ""),
+                "degree": 1,
+                "span": _span_payload(TimelineSpan(start_chapter=int(candidate.get("episode") or 0))),
+                "span_label": _span_label(TimelineSpan(start_chapter=int(candidate.get("episode") or 0))),
+                "candidate_id": candidate["id"],
+                "candidate_status": "approved",
+            }
+        )
+        if entity_nodes:
+            edges.append(
+                {
+                    "id": f"edge_{candidate['id']}",
+                    "kind": "candidate",
+                    "subject_id": entity_nodes[0].id,
+                    "subject_name": entity_nodes[0].name,
+                    "predicate": "approved_candidate",
+                    "predicate_label": "승인 후보",
+                    "label": "승인 후보",
+                    "object_id": node_id,
+                    "object_name": candidate["target_name"],
+                    "span": _span_payload(TimelineSpan(start_chapter=int(candidate.get("episode") or 0))),
+                    "span_label": _span_label(TimelineSpan(start_chapter=int(candidate.get("episode") or 0))),
+                    "candidate_id": candidate["id"],
+                }
+            )
+
     coordinates = _graph_coordinates(len(nodes))
     for index, node in enumerate(nodes):
         node["x"] = coordinates[index][0]
@@ -735,6 +1022,17 @@ def _graph_payload(workspace: StoryWorkspace) -> dict[str, Any]:
         ],
         "timeline": _graph_timeline(workspace),
     }
+
+
+def _graph_counts_after_candidate(base_graph: dict[str, Any], change: dict[str, Any]) -> dict[str, int]:
+    node_count = len(base_graph.get("nodes", []))
+    edge_count = len(base_graph.get("edges", []))
+    change_type = change.get("change_type", "추가")
+    if change_type == "삭제":
+        return {"node_count": max(0, node_count - 1), "edge_count": edge_count}
+    if change.get("target_type") == "관계" or "→" in str(change.get("target_name", "")):
+        return {"node_count": node_count, "edge_count": edge_count + 1}
+    return {"node_count": node_count + 1, "edge_count": edge_count}
 
 
 def _span_payload(span: TimelineSpan) -> dict[str, int | None]:

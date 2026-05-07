@@ -127,6 +127,17 @@
         <div id="summary" class="stats"></div>
       </section>
 
+      <section id="ontology-candidates-section" class="panel tab-panel is-hidden" data-tab-panel="ontology">
+        <div class="section-head">
+          <div>
+            <h2>온톨로지 업데이트 후보</h2>
+            <p class="muted">AI/편집자가 제안한 변화는 바로 DB에 반영하지 않고, 승인 또는 반려 후 그래프 diff로 확인합니다.</p>
+          </div>
+          <div class="status-pill">승인 · 반려 · 그래프 diff</div>
+        </div>
+        <div id="ontology-candidates" class="candidate-list"></div>
+      </section>
+
       <section class="panel ai-panel tab-panel is-hidden" data-tab-panel="ai">
         <div class="section-head">
           <div>
@@ -259,6 +270,32 @@
         <h2>회차별 원고</h2>
         <p class="muted">1화, 2화처럼 실제 작품 본문을 읽고 각 회차에서 사용된 엔티티와 온톨로지 변화(추가·삭제·수정)를 함께 확인합니다.</p>
         <div id="writings" class="stack"></div>
+      </section>
+
+      <section id="next-episode-section" class="panel tab-panel is-hidden" data-tab-panel="writing">
+        <div class="section-head">
+          <div>
+            <h2>다음 회차 작성</h2>
+            <p class="muted">이전 회차 요약, 현재 온톨로지 상태, 미해결 떡밥을 바탕으로 다음 회차 초안을 만들고 바로 원고 목록에 저장합니다.</p>
+          </div>
+          <div class="status-pill">이전 회차 → 맥락 → 초안 저장</div>
+        </div>
+        <div class="next-episode-grid">
+          <form id="next-episode-form" class="generator-form">
+            <label>
+              이번 회차 목표
+              <textarea id="next-episode-goal" rows="5" placeholder="예: 북부파 밀사를 추적하며 시온의 침묵 이유를 드러낸다."></textarea>
+            </label>
+            <label>
+              문체/톤
+              <input id="next-episode-tone" type="text" value="장편 연재 톤" />
+            </label>
+            <button id="next-episode-button" type="submit">다음 회차 초안 생성</button>
+          </form>
+          <div id="next-episode-loop" class="stack">
+            <div class="card ghost-card">회차 목표를 입력하면 이전 회차 요약, 미해결 떡밥, 현재 온톨로지 상태를 묶어 다음 회차 초안을 생성합니다.</div>
+          </div>
+        </div>
       </section>
 
       <section id="analysis-section" class="panel tab-panel is-hidden" data-tab-panel="analysis">

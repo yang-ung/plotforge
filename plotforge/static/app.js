@@ -39,9 +39,11 @@ async function loadWorkspace(workspaceId = activeWorkspaceId) {
   renderProject(payload.project);
   renderSummary(payload.summary);
   renderGraph(payload.graph);
+  renderOntologyCandidates(payload.ontology_candidates || []);
   renderSceneCards(payload.scenes);
   renderIssues(payload.scene_validation_issues);
   renderWritings(payload.writings);
+  renderNextEpisodeLoop();
   initializeSceneDefaults(payload);
 }
 
@@ -120,6 +122,54 @@ function renderSummary(summary) {
       </div>
     `)
     .join('');
+}
+
+function renderOntologyCandidates(candidates) {
+  const node = document.getElementById('ontology-candidates');
+  if (!node) return;
+  if (!candidates.length) {
+    node.innerHTML = '<div class="card ghost-card">아직 검토할 온톨로지 업데이트 후보가 없습니다.</div>';
+    return;
+  }
+  node.innerHTML = candidates.map(candidate => `
+    <article class="candidate-card ${escapeHtml(candidate.status)}">
+      <div>
+        <span class="status-pill">${candidateStatusLabel(candidate.status)}</span>
+        <h3>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)}</h3>
+        <p>${escapeHtml(candidate.description || '설명이 없습니다.')}</p>
+        <p class="muted">${escapeHtml(candidate.title || '')} · ${candidate.episode || '-'}화 · ${escapeHtml(candidate.change_type || '변화')}</p>
+      </div>
+      <div class="graph-diff-box">
+        <strong>그래프 diff</strong>
+        <span>노드 ${candidate.graph_diff.before.node_count} → ${candidate.graph_diff.after.node_count}</span>
+        <span>엣지 ${candidate.graph_diff.before.edge_count} → ${candidate.graph_diff.after.edge_count}</span>
+      </div>
+      <div class="candidate-actions">
+        <button type="button" data-candidate-action="approve" data-candidate-id="${escapeHtml(candidate.id)}" ${candidate.status === 'approved' ? 'disabled' : ''}>승인</button>
+        <button class="secondary-button" type="button" data-candidate-action="reject" data-candidate-id="${escapeHtml(candidate.id)}" ${candidate.status === 'rejected' ? 'disabled' : ''}>반려</button>
+      </div>
+    </article>
+  `).join('');
+  node.querySelectorAll('[data-candidate-action]').forEach(button => {
+    button.addEventListener('click', () => decideOntologyCandidate(button.dataset.candidateId, button.dataset.candidateAction));
+  });
+}
+
+function candidateStatusLabel(status) {
+  if (status === 'approved') return '승인됨';
+  if (status === 'rejected') return '반려됨';
+  return '검토 대기';
+}
+
+async function decideOntologyCandidate(candidateId, action) {
+  const status = action === 'approve' ? 'approved' : 'rejected';
+  const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/ontology-candidates/${encodeURIComponent(candidateId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  await loadWorkspace(activeWorkspaceId);
 }
 
 function renderGraph(graph) {
@@ -437,6 +487,65 @@ function renderWritings(writings) {
   node.querySelectorAll('[data-save-writing-id]').forEach(button => {
     button.addEventListener('click', () => saveWritingDraft(button.dataset.saveWritingId));
   });
+  node.querySelectorAll('[data-paragraph-edit-id]').forEach(button => {
+    button.addEventListener('click', () => handleParagraphEdit(button.dataset.paragraphEditId, false));
+  });
+  node.querySelectorAll('[data-paragraph-apply-id]').forEach(button => {
+    button.addEventListener('click', () => handleParagraphEdit(button.dataset.paragraphApplyId, true));
+  });
+  node.querySelectorAll('[data-paragraph-cancel-id]').forEach(button => {
+    button.addEventListener('click', () => {
+      const resultNode = document.getElementById(`paragraph-edit-result-${button.dataset.paragraphCancelId}`);
+      if (resultNode) resultNode.textContent = '취소했습니다. 원고에는 반영하지 않았습니다.';
+    });
+  });
+}
+
+function paragraphOptions(body) {
+  const paragraphs = String(body || '').split(/\n\s*\n/).filter(part => part.trim());
+  const count = Math.max(1, paragraphs.length);
+  return Array.from({ length: count }, (_, index) => `<option value="${index}">${index + 1}번 문단</option>`).join('');
+}
+
+async function handleParagraphEdit(writingId, apply) {
+  const indexNode = document.getElementById(`paragraph-index-${writingId}`);
+  const instructionNode = document.getElementById(`paragraph-instruction-${writingId}`);
+  const resultNode = document.getElementById(`paragraph-edit-result-${writingId}`);
+  const instruction = instructionNode?.value?.trim() || '문체 유지하며 긴장감 강화';
+  if (resultNode) resultNode.innerHTML = '선택 문단을 분석하고 충돌을 검사 중입니다…';
+  try {
+    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/paragraph-edit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paragraph_index: Number(indexNode?.value || 0), instruction, apply }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    if (apply && data.writing) {
+      workspacePayload.writings = (workspacePayload.writings || []).map(writing => writing.id === writingId ? data.writing : writing);
+      selectedWritingId = writingId;
+      renderWritings(workspacePayload.writings);
+      const refreshed = document.getElementById(`paragraph-edit-result-${writingId}`);
+      if (refreshed) refreshed.innerHTML = renderParagraphEditResult(data, true);
+    } else if (resultNode) {
+      resultNode.innerHTML = renderParagraphEditResult(data, false);
+    }
+  } catch (error) {
+    if (resultNode) resultNode.innerHTML = `<div class="card issue">문단 수정 실패: ${escapeHtml(String(error))}</div>`;
+  }
+}
+
+function renderParagraphEditResult(data, applied) {
+  return `
+    <div class="paragraph-diff-card">
+      <strong>${applied ? '적용 완료' : '변경 전후 diff'}</strong>
+      <div class="paragraph-diff-grid">
+        <pre><b>수정 전</b>\n${escapeHtml(data.diff?.before || '')}</pre>
+        <pre><b>수정 후</b>\n${escapeHtml(data.diff?.after || '')}</pre>
+      </div>
+      <div class="list-block"><strong>충돌 검사</strong>${data.conflict_issues?.length ? `<ul>${data.conflict_issues.map(issue => `<li>${escapeHtml(issue.label || '검사')} · ${escapeHtml(issue.detail || '')}</li>`).join('')}</ul>` : '<p class="muted">충돌 이슈 없음</p>'}</div>
+    </div>
+  `;
 }
 
 async function saveWritingDraft(writingId) {
@@ -476,6 +585,73 @@ async function saveWritingDraft(writingId) {
 function syncGraphToWriting(writing) {
   if (!writing) return;
   graphViewState.chapter = Number(writing.chapter ?? writing.episode ?? graphViewState.chapter ?? 0);
+}
+
+function renderNextEpisodeLoop(result = null) {
+  const node = document.getElementById('next-episode-loop');
+  if (!node) return;
+  const sorted = [...(workspacePayload?.writings || [])].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
+  const previous = sorted[sorted.length - 1];
+  const hooks = sorted.slice(-2).flatMap(writing => (writing.ontology_changes || []).map(change => change.target_name || change.description)).filter(Boolean).slice(0, 5);
+  node.innerHTML = `
+    <div class="next-context-card card">
+      <h3>이전 회차 요약</h3>
+      <p>${previous ? escapeHtml(previous.body).slice(0, 180) : '아직 이전 회차가 없습니다.'}</p>
+    </div>
+    <div class="next-context-card card">
+      <h3>미해결 떡밥</h3>
+      ${hooks.length ? `<ul>${hooks.map(hook => `<li>${escapeHtml(hook)}</li>`).join('')}</ul>` : '<p class="muted">등록된 떡밥이 없습니다.</p>'}
+    </div>
+    <div class="next-context-card card">
+      <h3>현재 온톨로지 상태</h3>
+      <p>엔티티 ${workspacePayload?.summary?.entity_count || 0}개 · 관계 ${workspacePayload?.summary?.relation_count || 0}개 · 지식 ${workspacePayload?.summary?.knowledge_count || 0}개</p>
+    </div>
+    ${result ? renderNextEpisodeResult(result) : ''}
+  `;
+}
+
+function renderNextEpisodeResult(result) {
+  const context = result.loop_context || {};
+  const writing = result.writing || {};
+  return `
+    <div class="next-result-card card success-border">
+      <h3>다음 회차 초안 저장 완료</h3>
+      <p class="muted">${escapeHtml(context.previous_episode || '-')}화 이후 · ${escapeHtml(context.tone || '')}</p>
+      <h4>${escapeHtml(writing.title || '')}</h4>
+      <pre>${escapeHtml(writing.body || '')}</pre>
+      <div class="list-block"><strong>온톨로지 초점</strong>${context.ontology_focus?.length ? `<ul>${context.ontology_focus.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : '<p class="muted">초점 없음</p>'}</div>
+    </div>
+  `;
+}
+
+async function handleNextEpisode(event) {
+  event.preventDefault();
+  const button = document.getElementById('next-episode-button');
+  const resultNode = document.getElementById('next-episode-loop');
+  const payload = {
+    episode_goal: document.getElementById('next-episode-goal').value.trim(),
+    tone: document.getElementById('next-episode-tone').value.trim() || '장편 연재 톤',
+  };
+  button.disabled = true;
+  button.textContent = '초안 생성 중…';
+  resultNode.insertAdjacentHTML('afterbegin', '<div class="card">이전 회차와 온톨로지를 묶어 다음 회차를 작성 중입니다…</div>');
+  try {
+    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/next-episode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    selectedWritingId = data.writing.id;
+    await loadWorkspace(activeWorkspaceId);
+    renderNextEpisodeLoop(data);
+  } catch (error) {
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">다음 회차 작성 실패: ${escapeHtml(String(error))}</div>`);
+  } finally {
+    button.disabled = false;
+    button.textContent = '다음 회차 초안 생성';
+  }
 }
 
 function selectedWritingLabel(chapter) {
@@ -521,6 +697,30 @@ function renderEpisodeCard(writing) {
           <div class="writing-actions">
             <button type="button" data-save-writing-id="${escapeHtml(writing.id)}">원고 저장</button>
             <span id="writing-save-status-${escapeHtml(writing.id)}" class="muted">저장하면 이전 본문은 버전 기록에 남습니다.</span>
+          </div>
+          <div class="paragraph-editor-card">
+            <div class="section-head compact-section-head">
+              <div>
+                <h4>선택 문단 AI 수정</h4>
+                <p class="muted">문체 유지 · 변경 전후 diff · 충돌 검사 후 적용/취소합니다.</p>
+              </div>
+            </div>
+            <label>
+              문단 번호
+              <select id="paragraph-index-${escapeHtml(writing.id)}">
+                ${paragraphOptions(writing.body)}
+              </select>
+            </label>
+            <label>
+              수정 지시
+              <input id="paragraph-instruction-${escapeHtml(writing.id)}" placeholder="예: 감정선을 유지하면서 긴장감을 강화" />
+            </label>
+            <div class="writing-actions">
+              <button type="button" data-paragraph-edit-id="${escapeHtml(writing.id)}">변경 전후 diff 보기</button>
+              <button type="button" class="secondary-button" data-paragraph-apply-id="${escapeHtml(writing.id)}">적용</button>
+              <button type="button" class="secondary-button" data-paragraph-cancel-id="${escapeHtml(writing.id)}">취소</button>
+            </div>
+            <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">문단을 선택하고 수정을 요청하세요.</div>
           </div>
           <details class="manuscript-preview">
             <summary>온톨로지 하이라이트 미리보기</summary>
@@ -1065,6 +1265,7 @@ async function boot() {
   document.getElementById('workspace-chat-form').addEventListener('submit', handleWorkspaceChat);
   document.getElementById('scene-workflow-form').addEventListener('submit', handleSceneWorkflow);
   document.getElementById('market-workflow-form').addEventListener('submit', handleMarketWorkflow);
+  document.getElementById('next-episode-form').addEventListener('submit', handleNextEpisode);
   document.getElementById('analysis-form').addEventListener('submit', handleAnalysis);
   toggleSceneFields();
 }

@@ -260,9 +260,13 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "워크스페이스" in combined
     assert "엔티티" in combined
     assert "집필물" in combined
-    assert "회차별 원고" in combined
-    assert "회차 선택" in combined
-    assert "선택 회차" in combined
+    assert "화별 원고" in combined
+    assert "연재 단위는 1화·2화처럼 ‘화’로 표시" in combined
+    assert "작품 시간축은 1장·2장처럼 ‘장’으로 표시" in combined
+    assert "화 선택" in combined
+    assert "선택한 화" in combined
+    assert "회차 선택" not in combined
+    assert "선택 회차" not in combined
     assert "그래프 캔버스" in combined
     assert "노드 상세" in combined
     assert "그래프 필터" in combined
@@ -293,12 +297,12 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "승인" in combined
     assert "반려" in combined
     assert "그래프 diff" in combined
-    assert "다음 회차 작성" in combined
-    assert "이전 회차 요약" in combined
+    assert "다음 화 작성" in combined
+    assert "이전 화 요약" in combined
     assert "미해결 떡밥" in combined
     assert "현재 온톨로지 상태" in combined
-    assert "이번 회차 목표" in combined
-    assert "다음 회차 초안 생성" in combined
+    assert "이번 화 목표" in combined
+    assert "다음 화 초안 생성" in combined
     assert "선택 문단 AI 수정" in combined
     assert "문체 유지" in combined
     assert "변경 전후 diff" in combined

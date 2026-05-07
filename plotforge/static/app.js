@@ -224,7 +224,7 @@ function renderGraph(graph) {
         </div>
       </div>
       <div class="timeline-control">
-        <div class="control-title">시간축 <strong>${selectedChapter}장</strong>${selectedWritingLabel(selectedChapter)}</div>
+        <div class="control-title">작품 시간축 <strong>${selectedChapter}장</strong>${selectedWritingLabel(selectedChapter)}</div>
         <input id="graph-chapter-range" type="range" min="${graph.timeline?.min_chapter ?? 0}" max="${graph.timeline?.max_chapter ?? 0}" step="1" value="${selectedChapter}" aria-label="시간축" />
         <div class="timeline-scale">
           ${(graph.timeline?.chapters || []).map(chapter => `<button type="button" data-chapter-jump="${chapter}" class="${chapter === selectedChapter ? 'active' : ''}">${chapter}장</button>`).join('')}
@@ -346,8 +346,8 @@ function renderGraphDetail(node, selectedChapter, visibleEdges) {
       ${relations.length ? `<ul>${relations.map(edge => `<li class="${spanContains(edge.span, selectedChapter) ? '' : 'muted'}">${escapeHtml(edge.subject_name)} → ${escapeHtml(edge.label || predicateLabel(edge.predicate))} → ${escapeHtml(edge.object_name)} <small>(${escapeHtml(edge.span_label || '전체')})</small></li>`).join('')}</ul>` : '<p class="muted">표시 중인 연결 없음</p>'}
     </div>
     <div class="detail-section">
-      <strong>사용 회차</strong>
-      ${writings.length ? `<ul>${writings.map(writing => `<li>${writing.episode}화 · ${escapeHtml(writing.title.replace(/^\d+화 · /, ''))}</li>`).join('')}</ul>` : '<p class="muted">아직 회차 본문에 직접 등장하지 않음</p>'}
+      <strong>등장한 화</strong>
+      ${writings.length ? `<ul>${writings.map(writing => `<li>${writing.episode}화 · ${escapeHtml(writing.title.replace(/^\d+화 · /, ''))}</li>`).join('')}</ul>` : '<p class="muted">아직 화별 원고에 직접 등장하지 않음</p>'}
     </div>
   `;
 }
@@ -387,7 +387,7 @@ function renderRelations(relations) {
     <div class="card compact-card">
       <h4>${escapeHtml(relation.subject_name)} → ${escapeHtml(predicateLabel(relation.predicate))} → ${escapeHtml(relation.object_name)}</h4>
       <p class="muted">공개 범위: ${escapeHtml(relation.visibility_label)}</p>
-      <p class="muted">유효 장: ${relation.span.start_chapter ?? '처음'} ~ ${relation.span.end_chapter ?? '계속'}</p>
+      <p class="muted">작품 시간축: ${relation.span.start_chapter ?? '처음'}장 ~ ${relation.span.end_chapter ?? '계속'}장</p>
       ${relation.intensity !== null && relation.intensity !== undefined ? `<p class="muted">강도: ${relation.intensity}</p>` : ''}
     </div>
   `).join('');
@@ -419,7 +419,7 @@ function renderKnowledge(facts) {
       <h4>${escapeHtml(fact.fact)}</h4>
       <p class="muted">확신도: ${fact.certainty}</p>
       <p class="muted">출처: ${escapeHtml(sourceLabel(fact.source || '미상'))}</p>
-      <p class="muted">유효 장: ${fact.span.start_chapter ?? '처음'} ~ ${fact.span.end_chapter ?? '계속'}</p>
+      <p class="muted">작품 시간축: ${fact.span.start_chapter ?? '처음'}장 ~ ${fact.span.end_chapter ?? '계속'}장</p>
     </div>
   `).join('');
 }
@@ -464,7 +464,7 @@ function renderIssues(issues) {
 function renderWritings(writings) {
   const node = document.getElementById('writings');
   if (!writings?.length) {
-    node.innerHTML = '<div class="card">아직 등록된 회차 원고가 없습니다.</div>';
+    node.innerHTML = '<div class="card">아직 등록된 화별 원고가 없습니다.</div>';
     return;
   }
   const sorted = [...writings].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
@@ -472,19 +472,19 @@ function renderWritings(writings) {
   selectedWritingId = selected.id;
   node.innerHTML = `
     <div class="episode-board">
-      <div class="episode-tabs" aria-label="회차 선택">
-        <div class="control-title">회차 선택</div>
+      <div class="episode-tabs" aria-label="화 선택">
+        <div class="control-title">화 선택</div>
         <div class="episode-tab-row">
           ${sorted.map(writing => `
             <button class="episode-tab ${writing.id === selected.id ? 'active' : ''}" type="button" data-writing-id="${escapeHtml(writing.id)}">
               <strong>${writing.episode ?? writing.chapter ?? '-'}화</strong>
               <span>${escapeHtml(writing.title.replace(/^\d+화 · /, ''))}</span>
-              <small>장 ${writing.chapter ?? writing.episode ?? '-'}</small>
+              <small>작품 시간축 ${writing.chapter ?? writing.episode ?? '-'}장</small>
             </button>
           `).join('')}
         </div>
       </div>
-      <div class="selected-episode-label">선택 회차 · ${selected.episode ?? selected.chapter ?? '-'}화</div>
+      <div class="selected-episode-label">선택한 화 · ${selected.episode ?? selected.chapter ?? '-'}화</div>
       <div class="episode-list single-episode">
         ${renderEpisodeCard(selected)}
       </div>
@@ -612,8 +612,8 @@ function renderNextEpisodeLoop(result = null) {
   const hooks = sorted.slice(-2).flatMap(writing => (writing.ontology_changes || []).map(change => change.target_name || change.description)).filter(Boolean).slice(0, 5);
   node.innerHTML = `
     <div class="next-context-card card">
-      <h3>이전 회차 요약</h3>
-      <p>${previous ? escapeHtml(previous.body).slice(0, 180) : '아직 이전 회차가 없습니다.'}</p>
+      <h3>이전 화 요약</h3>
+      <p>${previous ? escapeHtml(previous.body).slice(0, 180) : '아직 이전 화가 없습니다.'}</p>
     </div>
     <div class="next-context-card card">
       <h3>미해결 떡밥</h3>
@@ -632,7 +632,7 @@ function renderNextEpisodeResult(result) {
   const writing = result.writing || {};
   return `
     <div class="next-result-card card success-border">
-      <h3>다음 회차 초안 저장 완료</h3>
+      <h3>다음 화 초안 저장 완료</h3>
       <p class="muted">${escapeHtml(context.previous_episode || '-')}화 이후 · ${escapeHtml(context.tone || '')}</p>
       <h4>${escapeHtml(writing.title || '')}</h4>
       <pre>${escapeHtml(writing.body || '')}</pre>
@@ -651,7 +651,7 @@ async function handleNextEpisode(event) {
   };
   button.disabled = true;
   button.textContent = '초안 생성 중…';
-  resultNode.insertAdjacentHTML('afterbegin', '<div class="card">이전 회차와 온톨로지를 묶어 다음 회차를 작성 중입니다…</div>');
+  resultNode.insertAdjacentHTML('afterbegin', '<div class="card">이전 화와 온톨로지를 묶어 다음 화를 작성 중입니다…</div>');
   try {
     const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/next-episode`, {
       method: 'POST',
@@ -664,10 +664,10 @@ async function handleNextEpisode(event) {
     await loadWorkspace(activeWorkspaceId);
     renderNextEpisodeLoop(data);
   } catch (error) {
-    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">다음 회차 작성 실패: ${escapeHtml(String(error))}</div>`);
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">다음 화 작성 실패: ${escapeHtml(String(error))}</div>`);
   } finally {
     button.disabled = false;
-    button.textContent = '다음 회차 초안 생성';
+    button.textContent = '다음 화 초안 생성';
   }
 }
 
@@ -676,7 +676,7 @@ function selectedWritingLabel(chapter) {
   if (!writing) return '';
   const writingChapter = Number(writing.chapter ?? writing.episode ?? -1);
   if (writingChapter !== Number(chapter)) return '';
-  return ` <span class="timeline-episode-chip">선택 회차 ${writing.episode ?? writing.chapter}화</span>`;
+  return ` <span class="timeline-episode-chip">선택한 화 ${writing.episode ?? writing.chapter}화</span>`;
 }
 
 function renderEpisodeCard(writing) {
@@ -700,7 +700,7 @@ function renderEpisodeCard(writing) {
       <div class="episode-content">
         <div class="writing-editor-card">
           <label>
-            회차 제목
+            화 제목
             <input id="writing-title-${escapeHtml(writing.id)}" value="${escapeHtml(writing.title)}" />
           </label>
           <label>
@@ -749,7 +749,7 @@ function renderEpisodeCard(writing) {
           </details>
         </div>
         <aside class="episode-ontology">
-          <strong>이 회차의 온톨로지 변화</strong>
+          <strong>이 화의 온톨로지 변화</strong>
           ${changes.length ? `<div class="change-list">${changes.map(renderOntologyChange).join('')}</div>` : '<p class="muted">명시 변화 없음</p>'}
           ${renderImpact(writing.impact)}
         </aside>
@@ -973,7 +973,7 @@ function renderMarketWorkflowResult(payload) {
         <div class="list-block"><strong>피해야 할 클리셰</strong><ul>${payload.market_research.avoid_cliches.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
       </div>
       <div class="card workflow-card">
-        <div class="workflow-head"><span class="badge">집필 전략</span><strong>회차 목표와 후킹</strong></div>
+        <div class="workflow-head"><span class="badge">집필 전략</span><strong>화 목표와 후킹</strong></div>
         <p>${escapeHtml(payload.writing_strategy.episode_goal)}</p>
         <p class="muted">후킹: ${escapeHtml(payload.writing_strategy.hook)}</p>
         <div class="list-block"><strong>온톨로지 초점</strong><ul>${payload.writing_strategy.ontology_focus.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>

@@ -369,7 +369,7 @@ def generate_next_episode(workspace_id: str, request: NextEpisodeRequest) -> dic
         "updated_at": _utc_now_iso(),
         "ontology_changes": [
             {"change_type": "추가", "target_type": "사건", "target_name": f"{next_episode}화 진행 후보", "description": request.episode_goal},
-            {"change_type": "수정", "target_type": "관계", "target_name": context["relationship_focus"], "description": "다음 회차 초안에서 강화하거나 재평가할 관계입니다."},
+            {"change_type": "수정", "target_type": "관계", "target_name": context["relationship_focus"], "description": "다음 화 초안에서 강화하거나 재평가할 관계입니다."},
         ],
     }
     additions = _CUSTOM_WRITING_ADDITIONS.setdefault(workspace_id, [])
@@ -438,8 +438,8 @@ def _next_episode_body(workspace: StoryWorkspace, previous: dict[str, Any], requ
     place = places[0] if places else "새 무대"
     hook = context["unresolved_hooks"][0] if context["unresolved_hooks"] else request.episode_goal
     return "\n".join([
-        f"{lead}은(는) {place}에서 이전 회차의 단서가 아직 끝나지 않았음을 확인했다.",
-        f"이번 회차 목표는 {request.episode_goal}이다. {partner}은(는) 침묵을 유지하지만, {hook} 때문에 더 이상 물러설 수 없다.",
+        f"{lead}은(는) {place}에서 이전 화의 단서가 아직 끝나지 않았음을 확인했다.",
+        f"이번 화 목표는 {request.episode_goal}이다. {partner}은(는) 침묵을 유지하지만, {hook} 때문에 더 이상 물러설 수 없다.",
         f"{request.tone}을 유지하며 장면은 대화, 추적, 짧은 반전의 순서로 전개된다.",
         f"마지막 문단에서는 {context['relationship_focus']}이(가) 다음 갈등으로 이어지도록 새 단서를 남긴다.",
     ])

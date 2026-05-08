@@ -27,6 +27,7 @@ from plotforge.workspaces import (
     ParagraphEditRequest,
     UpdateWritingRequest,
     WritingAiEditRequest,
+    WritingOntologyExtractRequest,
     WritingTextRequest,
     analyze_text,
     build_workspace_registry,
@@ -35,6 +36,7 @@ from plotforge.workspaces import (
     decide_ontology_candidate,
     edit_writing_with_ai,
     edit_writing_paragraph,
+    extract_ontology_from_writing,
     generate_next_episode,
     list_workspaces,
     update_writing,
@@ -137,6 +139,13 @@ def create_app(
     def edit_workspace_writing_with_ai(workspace_id: str, writing_id: str, request: WritingAiEditRequest) -> dict:
         try:
             return edit_writing_with_ai(workspace_id, writing_id, request)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace or writing not found") from None
+
+    @app.post("/api/workspaces/{workspace_id}/writings/{writing_id}/ontology-extract")
+    def extract_workspace_writing_ontology(workspace_id: str, writing_id: str, request: WritingOntologyExtractRequest) -> dict:
+        try:
+            return extract_ontology_from_writing(workspace_id, writing_id, request, codex_service=service)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace or writing not found") from None
 

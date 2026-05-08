@@ -535,6 +535,9 @@ function renderWritings(writings) {
       if (resultNode) resultNode.textContent = '취소했습니다. 원고에는 반영하지 않았습니다.';
     });
   });
+  node.querySelectorAll('[data-ontology-extract-id]').forEach(button => {
+    button.addEventListener('click', () => handleWritingOntologyExtract(button.dataset.ontologyExtractId));
+  });
 }
 
 function paragraphOptions(body) {
@@ -587,6 +590,55 @@ function renderParagraphEditResult(data, applied) {
       </div>
       <div class="list-block"><strong>온톨로지 변화 확인</strong>${candidates.length ? `<ul>${candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추가 후보 없음</p>'}</div>
       <div class="list-block"><strong>충돌 검사</strong>${data.conflict_issues?.length ? `<ul>${data.conflict_issues.map(issue => `<li>${escapeHtml(issue.label || '검사')} · ${escapeHtml(issue.detail || '')}</li>`).join('')}</ul>` : '<p class="muted">충돌 이슈 없음</p>'}</div>
+    </div>
+  `;
+}
+
+async function handleWritingOntologyExtract(writingId) {
+  const instructionNode = document.getElementById(`ontology-extract-instruction-${writingId}`);
+  const resultNode = document.getElementById(`ontology-extract-result-${writingId}`);
+  const button = document.querySelector(`[data-ontology-extract-id="${CSS.escape(writingId)}"]`);
+  const instruction = instructionNode?.value?.trim() || '이 화 원고에서 신규/변경/충돌 온톨로지 후보를 추출';
+  if (resultNode) resultNode.innerHTML = '회차 원고와 기존 온톨로지를 비교해 후보를 추출 중입니다…';
+  if (button) {
+    button.disabled = true;
+    button.textContent = '온톨로지 추출 중…';
+  }
+  try {
+    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/ontology-extract`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ instruction, model: document.getElementById('ontology-agent-model')?.value || undefined }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    if (data.extracted_candidates?.length) {
+      const byId = new Map((workspacePayload.ontology_candidates || []).map(candidate => [candidate.id, candidate]));
+      data.extracted_candidates.forEach(candidate => byId.set(candidate.id, candidate));
+      workspacePayload.ontology_candidates = Array.from(byId.values());
+      renderOntologyCandidates(workspacePayload.ontology_candidates);
+    }
+    if (resultNode) resultNode.innerHTML = renderWritingOntologyExtractResult(data);
+  } catch (error) {
+    if (resultNode) resultNode.innerHTML = `<div class="card issue">회차 온톨로지 추출 실패: ${escapeHtml(String(error))}</div>`;
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = '회차 온톨로지 추출';
+    }
+  }
+}
+
+function renderWritingOntologyExtractResult(data) {
+  const candidates = data.extracted_candidates || [];
+  const conflicts = data.conflicts || [];
+  return `
+    <div class="paragraph-diff-card success-border">
+      <strong>회차 온톨로지 추출 결과</strong>
+      <p>${escapeHtml(data.answer || '회차 원고 분석을 완료했습니다.')}</p>
+      <div class="sequence-strip compact-sequence">${(data.workflow || []).map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
+      <div class="list-block"><strong>추출된 회차 후보</strong>${candidates.length ? `<ul>${candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추출 후보 없음</p>'}</div>
+      <div class="list-block"><strong>충돌/확인 필요</strong>${conflicts.length ? `<ul>${conflicts.map(conflict => `<li>${escapeHtml(conflict.level || '검토')} · ${escapeHtml(conflict.summary || conflict.detail || '')}</li>`).join('')}</ul>` : '<p class="muted">감지된 충돌 없음</p>'}</div>
     </div>
   `;
 }
@@ -763,6 +815,27 @@ function renderEpisodeCard(writing) {
               <button type="button" class="secondary-button" data-paragraph-cancel-id="${escapeHtml(writing.id)}">취소</button>
             </div>
             <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">수정 지시를 입력하면 원고 전체와 온톨로지를 기준으로 변경안을 만듭니다.</div>
+          </div>
+          <div class="paragraph-editor-card">
+            <div class="section-head compact-section-head">
+              <div>
+                <h4>회차 온톨로지 추출</h4>
+                <p class="muted">이 화 원고에서 온톨로지 후보를 추출하고, 기존 온톨로지와 충돌/확인 필요 항목을 분리합니다.</p>
+              </div>
+            </div>
+            <label>
+              추출 지시
+              <textarea id="ontology-extract-instruction-${escapeHtml(writing.id)}" rows="3" placeholder="예: 신규 인물·관계·지식·상태 변화와 모순만 후보로 분리"></textarea>
+            </label>
+            <div class="sequence-strip compact-sequence">
+              <span>회차 원고 읽기</span>
+              <span>기존 온톨로지와 비교</span>
+              <span>응답 JSON에서 후보 추출</span>
+            </div>
+            <div class="writing-actions">
+              <button type="button" data-ontology-extract-id="${escapeHtml(writing.id)}">회차 온톨로지 추출</button>
+            </div>
+            <div id="ontology-extract-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 입력/수정 후 누르면 승인 가능한 온톨로지 업데이트 후보로 분리합니다.</div>
           </div>
           <details class="manuscript-preview">
             <summary>온톨로지 하이라이트 미리보기</summary>

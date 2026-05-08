@@ -272,6 +272,80 @@ def test_ontology_agent_chat_extracts_pending_candidates_from_agent_response_onl
     assert not any(candidate["target_type"] == "메모" and candidate.get("source") == "ontology_agent_chat" for candidate in detail["ontology_candidates"])
 
 
+def test_extract_ontology_from_writing_adds_agent_response_candidates_only(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
+    workspace_store._CUSTOM_WORKSPACES.clear()
+    workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
+    workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
+    workspace_store._LOADED_CUSTOM_PATH = None
+
+    class FakeWritingOntologyService:
+        def extract_ontology_from_writing(self, request, *, context):
+            assert request["writing_id"] == "episode_royal_01"
+            assert "서기관 원문 미끼" in request["instruction"]
+            assert "서기관 원문 미끼" not in request["body"]
+            assert context["ontology"]["entities"]
+            assert context["manuscript"]["id"] == "episode_royal_01"
+            return {
+                "model": "fake-model",
+                "answer": "1화 원고에서 전달자와 지식 상태를 분리했습니다.",
+                "raw_text": "agent-json",
+                "ontology_candidates": [
+                    {
+                        "change_type": "추가",
+                        "target_type": "Relation",
+                        "target_name": "왕실 서기관 → 전달한다 → 익명 편지",
+                        "description": "왕실 서기관은 발신자가 아니라 아린에게 편지를 전달한 인물입니다.",
+                    },
+                    {
+                        "change_type": "추가",
+                        "target_type": "Knowledge",
+                        "target_name": "왕실 서기관은 진짜 발신자를 모른다",
+                        "description": "서기관은 편지의 실제 발신자를 알지 못합니다.",
+                    },
+                ],
+                "conflicts": [
+                    {"level": "검토", "summary": "기존 익명 편지 발신자 후보와 구분 필요"},
+                ],
+            }
+
+    client = TestClient(create_app(codex_service=FakeWritingOntologyService()))
+    response = client.post(
+        "/api/workspaces/royal-mystery/writings/episode_royal_01/ontology-extract",
+        json={"model": "fake-model", "instruction": "서기관 원문 미끼를 그대로 후보로 넣지 말고 회차 원고에서 온톨로지만 추출"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["model"] == "fake-model"
+    assert payload["writing_id"] == "episode_royal_01"
+    assert payload["writing"]["body"].startswith("아린은 왕궁")
+    assert payload["context"]["ontology"]["entities"]
+    assert payload["workflow"] == ["회차 원고 읽기", "기존 온톨로지와 비교", "응답 JSON에서 후보 추출", "승인 후 그래프 반영"]
+    assert {candidate["target_name"] for candidate in payload["extracted_candidates"]} == {
+        "왕실 서기관 → 전달한다 → 익명 편지",
+        "왕실 서기관은 진짜 발신자를 모른다",
+    }
+    assert all(candidate["target_type"] in {"관계", "지식"} for candidate in payload["extracted_candidates"])
+    assert not any("서기관 원문 미끼" in candidate["target_name"] for candidate in payload["extracted_candidates"])
+    assert payload["conflicts"]
+
+    detail = client.get("/api/workspaces/royal-mystery").json()
+    pending_names = {candidate["target_name"] for candidate in detail["ontology_candidates"]}
+    assert "왕실 서기관 → 전달한다 → 익명 편지" in pending_names
+    assert "왕실 서기관은 진짜 발신자를 모른다" in pending_names
+
+
+def test_extract_ontology_from_writing_requires_known_workspace_and_writing() -> None:
+    client = TestClient(create_app())
+    missing_workspace = client.post("/api/workspaces/missing/writings/episode_royal_01/ontology-extract", json={"instruction": "추출"})
+    missing_writing = client.post("/api/workspaces/royal-mystery/writings/missing/ontology-extract", json={"instruction": "추출"})
+    assert missing_workspace.status_code == 404
+    assert missing_writing.status_code == 404
+
+
 def test_ontology_candidate_action_requires_known_candidate() -> None:
     client = TestClient(create_app())
     missing_workspace = client.post("/api/workspaces/missing/ontology-candidates/candidate/approve")
@@ -425,10 +499,16 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "AI 수정" in combined
     assert "선택 문단 AI 수정" not in combined
     assert "문단 번호" not in combined
+    assert "회차 온톨로지 추출" in combined
+    assert "이 화 원고에서 온톨로지 후보를 추출" in combined
+    assert "추출된 회차 후보" in combined
+    assert "충돌/확인 필요" in combined
     assert "충돌 검사" in combined
     assert "적용" in combined
     assert "취소" in combined
     assert "handleParagraphEdit" in script
+    assert "handleWritingOntologyExtract" in script
+    assert "/ontology-extract" in script
     assert "/ai-edit" in script
     assert "/ontology-agent/chat" in script
     assert "ontology-agent-model-buttons" in html

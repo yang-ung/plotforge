@@ -209,6 +209,8 @@ class CodexService(Protocol):
 
     def chat_about_ontology(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]: ...
 
+    def extract_ontology_from_writing(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]: ...
+
     def generate_scene_workflow(
         self, request: SceneWorkflowRequest, *, workspace: StoryWorkspace
     ) -> SceneWorkflowResult: ...
@@ -340,6 +342,33 @@ class PlotForgeCodexService:
             "model": model,
             "answer": str(payload.get("answer") or ""),
             "ontology_candidates": candidates,
+            "raw_text": raw_text,
+        }
+
+    def extract_ontology_from_writing(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._get_runtime()
+        models = self._get_models(str(runtime.get("api_key", "")))
+        requested_model = str(request.get("model") or "") or None
+        model = self._resolve_workflow_model(requested_model, models=models)
+        raw_text = self._request_text(
+            base_url=str(runtime["base_url"]),
+            api_key=str(runtime["api_key"]),
+            model=model,
+            instructions=self._build_instructions("writing_ontology_extract"),
+            user_prompt=self._build_writing_ontology_extract_prompt(request, context),
+        )
+        payload = extract_json_object(raw_text)
+        candidates = payload.get("ontology_candidates") or []
+        conflicts = payload.get("conflicts") or []
+        if not isinstance(candidates, list):
+            candidates = []
+        if not isinstance(conflicts, list):
+            conflicts = []
+        return {
+            "model": model,
+            "answer": str(payload.get("answer") or ""),
+            "ontology_candidates": candidates,
+            "conflicts": conflicts,
             "raw_text": raw_text,
         }
 
@@ -571,6 +600,16 @@ class PlotForgeCodexService:
                 "For Relation candidates, target_name should be '주체 → 술어 → 객체'. "
                 '{"answer": str, "ontology_candidates": [{"change_type": "추가|수정|삭제", "target_type": "Entity|Relation|State|Event|Knowledge|Scene|Constraint|Time", "target_name": str, "description": str}]}.'
             )
+        if mode == "writing_ontology_extract":
+            return (
+                f"{base} You are the Episode Ontology Extraction Agent for a long-form fiction workspace. "
+                "Read the provided episode manuscript together with the accepted ontology and previous episode summaries. "
+                "Extract only concrete ontology update candidates that are evidenced by the episode manuscript or necessary to resolve conflicts with existing ontology. "
+                "Do not copy the user's instruction or generic summary into candidates. Never create memo/chat candidates. "
+                "Separate new elements, changed states/knowledge, timeline validity, and conflicts. Candidates must be Entity, Relation, State, Event, Knowledge, Scene, Constraint, or Time. "
+                "For Relation target_name use '주체 → 술어 → 객체'. If no update is warranted, return an empty ontology_candidates array. "
+                '{"answer": str, "ontology_candidates": [{"change_type": "추가|수정|삭제", "target_type": "Entity|Relation|State|Event|Knowledge|Scene|Constraint|Time", "target_name": str, "description": str}], "conflicts": [{"level": str, "summary": str, "existing": str, "incoming": str}]}.'
+            )
         if mode == "setting":
             return (
                 f"{base} Build rich but concise setting material for a novel ontology workspace. "
@@ -664,6 +703,36 @@ class PlotForgeCodexService:
                 "2. 답변에서 실제로 확정/검토해야 할 온톨로지 요소만 ontology_candidates에 넣는다.",
                 "3. 사용자 요청 문장 자체, 대화 요약, 메모, 일반 의견은 후보가 아니다.",
                 "4. 후보는 승인 전까지 DB에 적용되지 않는 검토 후보임을 전제로 작성한다.",
+            ]
+        )
+
+    def _build_writing_ontology_extract_prompt(self, request: dict[str, Any], context: dict[str, Any]) -> str:
+        manuscript = context.get("manuscript") or {}
+        return "\n".join(
+            [
+                "전체 온톨로지 컨텍스트:",
+                json.dumps(context.get("ontology") or {}, ensure_ascii=False),
+                "이전/전체 화 요약 컨텍스트:",
+                json.dumps(context.get("writings") or [], ensure_ascii=False),
+                "분석 대상 회차:",
+                json.dumps(
+                    {
+                        "workspace_id": request.get("workspace_id"),
+                        "writing_id": request.get("writing_id"),
+                        "title": request.get("title") or manuscript.get("title"),
+                        "episode": request.get("episode") or manuscript.get("episode"),
+                        "chapter": request.get("chapter") or manuscript.get("chapter"),
+                        "body": request.get("body") or manuscript.get("body"),
+                    },
+                    ensure_ascii=False,
+                ),
+                f"사용자 추출 지시: {request.get('instruction') or ''}",
+                "작업 지침:",
+                "1. 회차 원고 본문에서 등장한 인물/세력/장소/관계/사건/지식/상태/시간 정보를 추출한다.",
+                "2. 기존 온톨로지와 이미 동일한 항목은 다시 후보로 만들지 말고, 변경·충돌·시점 보정이 필요한 항목만 후보화한다.",
+                "3. 사용자 추출 지시 문장 자체, 일반 요약, 메모는 후보가 아니다.",
+                "4. conflicts에는 기존 온톨로지와 원고 사이의 모순/애매함만 기록한다.",
+                "5. Return only the JSON object required by the system prompt.",
             ]
         )
 

@@ -73,6 +73,11 @@ class OntologyAgentChatRequest(BaseModel):
     model: str | None = None
 
 
+class WritingOntologyExtractRequest(BaseModel):
+    instruction: str = Field(default="이 회차 원고에서 신규/변경/충돌 온톨로지 후보를 추출")
+    model: str | None = None
+
+
 @dataclass(frozen=True)
 class WorkspaceBundle:
     id: str
@@ -416,6 +421,64 @@ def chat_about_ontology(workspace_id: str, request: OntologyAgentChatRequest, *,
         "writings_context_delivered": bool(context.get("writings")),
         "extracted_candidates": candidates,
         "workflow": ["전체 온톨로지 확인", "Agent 응답 생성", "응답 JSON에서 온톨로지 요소 추출", "승인 후 그래프 반영"],
+    }
+
+
+def extract_ontology_from_writing(
+    workspace_id: str,
+    writing_id: str,
+    request: WritingOntologyExtractRequest,
+    *,
+    codex_service: Any | None = None,
+) -> dict[str, Any]:
+    registry = build_workspace_registry()
+    if workspace_id not in registry:
+        raise KeyError(workspace_id)
+    bundle = registry[workspace_id]
+    writing = next((item for item in bundle.writings if item.get("id") == writing_id), None)
+    if writing is None:
+        raise KeyError(writing_id)
+    context = _agent_context_for_workspace(bundle.workspace, bundle, manuscript=writing)
+    agent_request = {
+        "workspace_id": workspace_id,
+        "writing_id": writing_id,
+        "title": str(writing.get("title") or ""),
+        "episode": writing.get("episode") or writing.get("chapter"),
+        "chapter": writing.get("chapter") or writing.get("episode"),
+        "body": str(writing.get("body") or ""),
+        "instruction": request.instruction,
+        "model": request.model,
+    }
+    if codex_service is not None and hasattr(codex_service, "extract_ontology_from_writing"):
+        agent_payload = codex_service.extract_ontology_from_writing(agent_request, context=context)
+    else:
+        agent_payload = {
+            "model": request.model or "local-fallback",
+            "answer": "온톨로지 추출 Agent 서비스가 연결되지 않아 후보를 생성하지 않았습니다.",
+            "raw_text": "",
+            "ontology_candidates": [],
+            "conflicts": [],
+        }
+    answer = str(agent_payload.get("answer") or "")
+    candidates = _normalize_agent_ontology_candidates(
+        workspace_id,
+        agent_payload.get("ontology_candidates") or [],
+        source="writing_ontology_extract",
+        title=str(writing.get("title") or "회차 원고 온톨로지 추출"),
+    )
+    if candidates:
+        _add_custom_ontology_candidates(workspace_id, candidates)
+    return {
+        "workspace_id": workspace_id,
+        "writing_id": writing_id,
+        "model": agent_payload.get("model") or request.model,
+        "answer": answer,
+        "raw_text": agent_payload.get("raw_text") or answer,
+        "writing": _writing_payload(writing, bundle.workspace),
+        "context": context,
+        "extracted_candidates": candidates,
+        "conflicts": agent_payload.get("conflicts") or [],
+        "workflow": ["회차 원고 읽기", "기존 온톨로지와 비교", "응답 JSON에서 후보 추출", "승인 후 그래프 반영"],
     }
 
 

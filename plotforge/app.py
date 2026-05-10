@@ -32,6 +32,7 @@ from plotforge.workspaces import (
     analyze_text,
     build_workspace_registry,
     chat_about_ontology,
+    check_writing_consistency,
     create_workspace,
     decide_ontology_candidate,
     edit_writing_with_ai,
@@ -146,6 +147,13 @@ def create_app(
     def extract_workspace_writing_ontology(workspace_id: str, writing_id: str, request: WritingOntologyExtractRequest) -> dict:
         try:
             return extract_ontology_from_writing(workspace_id, writing_id, request, codex_service=service)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace or writing not found") from None
+
+    @app.get("/api/workspaces/{workspace_id}/writings/{writing_id}/consistency-check")
+    def check_workspace_writing_consistency(workspace_id: str, writing_id: str) -> dict:
+        try:
+            return check_writing_consistency(workspace_id, writing_id)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace or writing not found") from None
 

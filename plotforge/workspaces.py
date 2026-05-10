@@ -482,6 +482,122 @@ def extract_ontology_from_writing(
     }
 
 
+def check_writing_consistency(workspace_id: str, writing_id: str) -> dict[str, Any]:
+    registry = build_workspace_registry()
+    if workspace_id not in registry:
+        raise KeyError(workspace_id)
+    bundle = registry[workspace_id]
+    workspace = bundle.workspace
+    writing = next((item for item in bundle.writings if item.get("id") == writing_id), None)
+    if writing is None:
+        raise KeyError(writing_id)
+
+    body = str(writing.get("body") or "")
+    impact = _impact_for_text(body, workspace)
+    episode = int(writing.get("episode") or writing.get("chapter") or 0)
+    chapter = int(writing.get("chapter") or writing.get("episode") or 0)
+    scene_id = str(writing.get("scene_id") or "")
+    scene = workspace.scenes.get(scene_id)
+    checks: list[dict[str, Any]] = []
+
+    if scene is None:
+        checks.append(
+            {
+                "type": "scene_link",
+                "status": "warn",
+                "label": "장면 연결 확인 필요",
+                "detail": f"원고가 연결한 장면 ID({scene_id or '없음'})가 현재 온톨로지 장면 목록에 없습니다.",
+            }
+        )
+    elif scene.chapter != chapter:
+        checks.append(
+            {
+                "type": "scene_link",
+                "status": "warn",
+                "label": "시간축 불일치",
+                "detail": f"원고는 {chapter}장, 연결 장면은 {scene.chapter}장입니다. 화/장 기준을 맞춰야 합니다.",
+            }
+        )
+    else:
+        checks.append(
+            {
+                "type": "scene_link",
+                "status": "ok",
+                "label": "장면 연결 정상",
+                "detail": f"{chapter}장 장면과 원고 시간축이 일치합니다.",
+            }
+        )
+
+    if scene_id in workspace.scenes:
+        for issue in workspace.validate_scene(scene_id):
+            checks.append(
+                {
+                    "type": "scene_validation",
+                    "status": "warn",
+                    "label": ISSUE_KOREAN.get(str(issue.get("code")), str(issue.get("code"))),
+                    "detail": str(issue.get("entity_id") or issue),
+                }
+            )
+
+    pending_candidates = [
+        candidate
+        for candidate in ontology_candidates_for_bundle(workspace_id, bundle)
+        if str(candidate.get("writing_id") or "") == writing_id or int(candidate.get("episode") or 0) == episode
+    ]
+    checks.append(
+        {
+            "type": "pending_ontology",
+            "status": "warn" if pending_candidates else "ok",
+            "label": "온톨로지 후보 처리 상태",
+            "detail": f"이 화와 연결된 검토 대기 후보 {len(pending_candidates)}개가 있습니다." if pending_candidates else "이 화와 연결된 검토 대기 후보가 없습니다.",
+        }
+    )
+
+    checks.append(
+        {
+            "type": "ontology_impact",
+            "status": "ok" if impact["referenced_entities"] else "warn",
+            "label": "원고-온톨로지 연결 밀도",
+            "detail": f"언급 엔티티 {len(impact['referenced_entities'])}개 · 관계 변화 {len(impact['relation_changes'])}개 · 지식 변화 {len(impact['knowledge_changes'])}개를 감지했습니다.",
+        }
+    )
+
+    warn_count = sum(1 for item in checks if item["status"] == "warn")
+    if warn_count >= 2:
+        verdict = {"status": "warn", "label": "점검 필요", "detail": f"경고 {warn_count}개를 먼저 처리하면 원고와 온톨로지 흐름이 안정됩니다."}
+    elif warn_count == 1:
+        verdict = {"status": "caution", "label": "주의", "detail": "확인할 항목 1개가 있습니다."}
+    else:
+        verdict = {"status": "ok", "label": "안정", "detail": "장면 연결, 후보 처리, 온톨로지 감지가 안정적입니다."}
+
+    next_actions = ["회차 온톨로지 추출로 신규/변경/충돌 후보를 최신화하세요."]
+    if pending_candidates:
+        next_actions.append("온톨로지 탭에서 이 화의 검토 대기 후보를 승인/반려하세요.")
+    if any(item["type"] == "scene_link" and item["status"] == "warn" for item in checks):
+        next_actions.append("원고의 연결 장면 ID와 작품 시간축 장 번호를 정리하세요.")
+    if not impact["referenced_entities"]:
+        next_actions.append("원고에 핵심 인물·장소·세력을 명시해 그래프 연결성을 높이세요.")
+
+    return {
+        "workspace_id": workspace_id,
+        "writing_id": writing_id,
+        "episode": episode,
+        "chapter": chapter,
+        "writing": _writing_payload(writing, workspace),
+        "verdict": verdict,
+        "metrics": {
+            "referenced_entities": len(impact["referenced_entities"]),
+            "relation_changes": len(impact["relation_changes"]),
+            "knowledge_changes": len(impact["knowledge_changes"]),
+            "pending_candidates": len(pending_candidates),
+            "warnings": warn_count,
+        },
+        "checks": checks,
+        "pending_candidates": pending_candidates,
+        "next_actions": next_actions,
+    }
+
+
 def _split_paragraphs(body: str) -> list[str]:
     paragraphs = [part.strip() for part in re.split(r"\n\s*\n", body) if part.strip()]
     return paragraphs or [body.strip()]

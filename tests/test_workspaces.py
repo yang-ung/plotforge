@@ -346,6 +346,34 @@ def test_extract_ontology_from_writing_requires_known_workspace_and_writing() ->
     assert missing_writing.status_code == 404
 
 
+def test_writing_consistency_check_reports_scene_timeline_and_pending_ontology() -> None:
+    client = TestClient(create_app())
+
+    response = client.get("/api/workspaces/royal-mystery/writings/episode_royal_01/consistency-check")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["workspace_id"] == "royal-mystery"
+    assert payload["writing_id"] == "episode_royal_01"
+    assert payload["episode"] == 1
+    assert payload["chapter"] == 4
+    assert payload["verdict"]["label"] in {"점검 필요", "주의"}
+    assert payload["metrics"]["referenced_entities"] >= 2
+    assert payload["metrics"]["pending_candidates"] >= 2
+    assert {item["type"] for item in payload["checks"]} >= {"scene_link", "pending_ontology", "ontology_impact"}
+    assert any(item["status"] == "warn" and item["type"] == "scene_link" for item in payload["checks"])
+    assert any("회차 온톨로지 추출" in action for action in payload["next_actions"])
+    assert all("graph_diff" not in candidate for candidate in payload["pending_candidates"])
+
+
+def test_writing_consistency_check_requires_known_workspace_and_writing() -> None:
+    client = TestClient(create_app())
+    missing_workspace = client.get("/api/workspaces/missing/writings/episode_royal_01/consistency-check")
+    missing_writing = client.get("/api/workspaces/royal-mystery/writings/missing/consistency-check")
+    assert missing_workspace.status_code == 404
+    assert missing_writing.status_code == 404
+
+
 def test_ontology_candidate_action_requires_known_candidate() -> None:
     client = TestClient(create_app())
     missing_workspace = client.post("/api/workspaces/missing/ontology-candidates/candidate/approve")
@@ -503,6 +531,12 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "이 화 원고에서 온톨로지 후보를 추출" in combined
     assert "추출된 회차 후보" in combined
     assert "충돌/확인 필요" in combined
+    assert "회차 일관성 점검" in combined
+    assert "장면 연결·시간축·후보 처리 상태를 점검" in combined
+    assert "일관성 점검 실행" in combined
+    assert "renderWritingConsistencyResult" in script
+    assert "handleWritingConsistencyCheck" in script
+    assert "/consistency-check" in script
     assert "충돌 검사" in combined
     assert "적용" in combined
     assert "취소" in combined

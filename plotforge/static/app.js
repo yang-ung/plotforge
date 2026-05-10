@@ -538,6 +538,9 @@ function renderWritings(writings) {
   node.querySelectorAll('[data-ontology-extract-id]').forEach(button => {
     button.addEventListener('click', () => handleWritingOntologyExtract(button.dataset.ontologyExtractId));
   });
+  node.querySelectorAll('[data-consistency-check-id]').forEach(button => {
+    button.addEventListener('click', () => handleWritingConsistencyCheck(button.dataset.consistencyCheckId));
+  });
 }
 
 function paragraphOptions(body) {
@@ -639,6 +642,54 @@ function renderWritingOntologyExtractResult(data) {
       <div class="sequence-strip compact-sequence">${(data.workflow || []).map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
       <div class="list-block"><strong>추출된 회차 후보</strong>${candidates.length ? `<ul>${candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추출 후보 없음</p>'}</div>
       <div class="list-block"><strong>충돌/확인 필요</strong>${conflicts.length ? `<ul>${conflicts.map(conflict => `<li>${escapeHtml(conflict.level || '검토')} · ${escapeHtml(conflict.summary || conflict.detail || '')}</li>`).join('')}</ul>` : '<p class="muted">감지된 충돌 없음</p>'}</div>
+    </div>
+  `;
+}
+
+async function handleWritingConsistencyCheck(writingId) {
+  const resultNode = document.getElementById(`consistency-check-result-${writingId}`);
+  const button = document.querySelector(`[data-consistency-check-id="${CSS.escape(writingId)}"]`);
+  if (resultNode) resultNode.innerHTML = '장면 연결, 시간축, 온톨로지 후보 상태를 점검 중입니다…';
+  if (button) {
+    button.disabled = true;
+    button.textContent = '점검 중…';
+  }
+  try {
+    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/consistency-check`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    if (resultNode) resultNode.innerHTML = renderWritingConsistencyResult(data);
+  } catch (error) {
+    if (resultNode) resultNode.innerHTML = `<div class="card issue">회차 일관성 점검 실패: ${escapeHtml(String(error))}</div>`;
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = '일관성 점검 실행';
+    }
+  }
+}
+
+function renderWritingConsistencyResult(data) {
+  const metrics = data.metrics || {};
+  const checks = data.checks || [];
+  const pending = data.pending_candidates || [];
+  const actions = data.next_actions || [];
+  return `
+    <div class="paragraph-diff-card ${data.verdict?.status === 'ok' ? 'success-border' : 'issue-soft'}">
+      <div class="workflow-head">
+        <strong>회차 일관성 점검 결과</strong>
+        <span class="status-pill ${data.verdict?.status === 'ok' ? 'ok' : 'error'}">${escapeHtml(data.verdict?.label || '점검')}</span>
+      </div>
+      <p>${escapeHtml(data.verdict?.detail || '')}</p>
+      <div class="sequence-strip compact-sequence">
+        <span>언급 엔티티 ${metrics.referenced_entities ?? 0}</span>
+        <span>관계 변화 ${metrics.relation_changes ?? 0}</span>
+        <span>지식 변화 ${metrics.knowledge_changes ?? 0}</span>
+        <span>대기 후보 ${metrics.pending_candidates ?? pending.length}</span>
+      </div>
+      <div class="list-block"><strong>점검 항목</strong>${checks.length ? `<ul>${checks.map(item => `<li>${escapeHtml(item.status === 'ok' ? '정상' : '확인')} · ${escapeHtml(item.label || '')} — ${escapeHtml(item.detail || '')}</li>`).join('')}</ul>` : '<p class="muted">점검 항목 없음</p>'}</div>
+      <div class="list-block"><strong>이 화의 대기 후보</strong>${pending.length ? `<ul>${pending.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">대기 후보 없음</p>'}</div>
+      <div class="list-block"><strong>다음 작업</strong>${actions.length ? `<ul>${actions.map(action => `<li>${escapeHtml(action)}</li>`).join('')}</ul>` : '<p class="muted">바로 이어서 집필해도 좋습니다.</p>'}</div>
     </div>
   `;
 }
@@ -815,6 +866,18 @@ function renderEpisodeCard(writing) {
               <button type="button" class="secondary-button" data-paragraph-cancel-id="${escapeHtml(writing.id)}">취소</button>
             </div>
             <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">수정 지시를 입력하면 원고 전체와 온톨로지를 기준으로 변경안을 만듭니다.</div>
+          </div>
+          <div class="paragraph-editor-card">
+            <div class="section-head compact-section-head">
+              <div>
+                <h4>회차 일관성 점검</h4>
+                <p class="muted">장면 연결·시간축·후보 처리 상태를 점검하고 다음 집필/온톨로지 작업을 제안합니다.</p>
+              </div>
+            </div>
+            <div class="writing-actions">
+              <button type="button" data-consistency-check-id="${escapeHtml(writing.id)}">일관성 점검 실행</button>
+            </div>
+            <div id="consistency-check-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 저장/추출 전후에 누르면 현재 화의 구조 안정성을 빠르게 확인합니다.</div>
           </div>
           <div class="paragraph-editor-card">
             <div class="section-head compact-section-head">

@@ -437,9 +437,11 @@ button:disabled { opacity: 0.65; cursor: progress; }
 .episode-metrics { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .episode-metrics span { border: 1px solid var(--border); border-radius: 999px; padding: 6px 10px; color: var(--muted-2); background: rgba(255,255,255,0.035); font-size: 12px; }
 .episode-content { display: grid; grid-template-columns: minmax(360px, 1fr) 420px; gap: 16px; }
+.writing-only-card { max-width: 980px; margin: 0 auto; }
+.writing-only-header { border-bottom: 1px solid var(--border-soft); padding-bottom: 10px; }
 .manuscript { font-size: 16px; min-height: 170px; }
 .writing-editor-card { display: grid; gap: 14px; min-width: 0; }
-.writing-editor-card textarea { min-height: 320px; line-height: 1.75; }
+.writing-editor-card textarea { min-height: 560px; line-height: 1.75; font-size: 16px; }
 .writing-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .manuscript-preview, .version-history { border: 1px solid var(--border); border-radius: 14px; padding: 12px; background: rgba(255,255,255,0.025); }
 .manuscript-preview summary, .version-history summary { cursor: pointer; color: var(--muted-2); }
@@ -721,8 +723,34 @@ pre { white-space: pre-wrap; word-break: break-word; }
   letter-spacing: 0;
   text-transform: none;
 }
-.assistant-card { margin-bottom: 12px; }
+.assistant-card {
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px;
+  background: rgba(255,255,255,0.035);
+}
 .assistant-card b { display: block; margin-bottom: 7px; }
+.writing-assistant-tools { border-color: rgba(34,211,238,0.24); background: rgba(34,211,238,0.045); }
+.assistant-selected-writing { display: grid; gap: 12px; }
+.assistant-selected-writing h3 { margin: 0; }
+.assistant-metrics { justify-content: flex-start; }
+.assistant-tool-card {
+  border: 1px solid var(--border-soft);
+  border-radius: 14px;
+  padding: 12px;
+  background: rgba(0,0,0,0.12);
+}
+.assistant-tool-card textarea { min-height: 88px; }
+.compact-assistant-stack { gap: 8px; margin-top: 10px; }
+.assistant-mini-card {
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  padding: 10px;
+  background: rgba(255,255,255,0.025);
+}
+.assistant-mini-card h3,
+.assistant-mini-card h4 { margin: 8px 0 6px; }
 .panel-resize-handle {
   position: absolute;
   top: 0;

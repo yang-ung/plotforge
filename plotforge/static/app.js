@@ -602,8 +602,10 @@ function renderKnowledge(facts) {
 }
 
 function renderSceneCards(scenes) {
-  document.getElementById('scenes').innerHTML = scenes.map(scene => `
-    <div class="card compact-card">
+  const target = document.getElementById('assistant-scenes');
+  if (!target) return;
+  target.innerHTML = (scenes || []).map(scene => `
+    <div class="compact-card assistant-mini-card">
       <span class="badge">${scene.chapter}장</span>
       <h3>${scene.chapter}장 장면</h3>
       <p>${escapeHtml(scene.goal)}</p>
@@ -613,7 +615,7 @@ function renderSceneCards(scenes) {
       <p class="muted">등장: ${scene.participant_names.map(escapeHtml).join(', ')}</p>
       <p class="muted">검증 이슈: ${scene.validation_issues?.length || 0}</p>
     </div>
-  `).join('');
+  `).join('') || '<p class="muted">등록된 장면이 없습니다.</p>';
 }
 
 function sceneDisplayName(sceneId) {
@@ -623,13 +625,14 @@ function sceneDisplayName(sceneId) {
 }
 
 function renderIssues(issues) {
-  const target = document.getElementById('issues');
+  const target = document.getElementById('assistant-issues');
+  if (!target) return;
   if (!issues?.length) {
-    target.innerHTML = '<div class="card success-border">현재 감지된 검증 이슈가 없습니다.</div>';
+    target.innerHTML = '<div class="assistant-mini-card success-border">현재 감지된 검증 이슈가 없습니다.</div>';
     return;
   }
   target.innerHTML = issues.map(issue => `
-    <div class="card issue compact-card">
+    <div class="issue compact-card assistant-mini-card">
       <h4>${escapeHtml(issue.label || issue.code)}</h4>
       <p class="muted">장면: ${escapeHtml(sceneDisplayName(issue.scene_id))}</p>
       <p class="muted">대상: ${escapeHtml(issue.entity_name || issue.entity_id)}</p>
@@ -642,6 +645,7 @@ function renderWritings(writings) {
   const node = document.getElementById('writings');
   if (!writings?.length) {
     node.innerHTML = '<div class="card">아직 등록된 화별 원고가 없습니다.</div>';
+    renderWritingAssistant(null);
     return;
   }
   const sorted = [...writings].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
@@ -655,25 +659,30 @@ function renderWritings(writings) {
       </div>
     </div>
   `;
-  node.querySelectorAll('[data-save-writing-id]').forEach(button => {
+  renderWritingAssistant(selected);
+  bindWritingActionHandlers(document);
+}
+
+function bindWritingActionHandlers(root) {
+  root.querySelectorAll('[data-save-writing-id]').forEach(button => {
     button.addEventListener('click', () => saveWritingDraft(button.dataset.saveWritingId));
   });
-  node.querySelectorAll('[data-paragraph-edit-id]').forEach(button => {
+  root.querySelectorAll('[data-paragraph-edit-id]').forEach(button => {
     button.addEventListener('click', () => handleParagraphEdit(button.dataset.paragraphEditId, false));
   });
-  node.querySelectorAll('[data-paragraph-apply-id]').forEach(button => {
+  root.querySelectorAll('[data-paragraph-apply-id]').forEach(button => {
     button.addEventListener('click', () => handleParagraphEdit(button.dataset.paragraphApplyId, true));
   });
-  node.querySelectorAll('[data-paragraph-cancel-id]').forEach(button => {
+  root.querySelectorAll('[data-paragraph-cancel-id]').forEach(button => {
     button.addEventListener('click', () => {
       const resultNode = document.getElementById(`paragraph-edit-result-${button.dataset.paragraphCancelId}`);
       if (resultNode) resultNode.textContent = '취소했습니다. 원고에는 반영하지 않았습니다.';
     });
   });
-  node.querySelectorAll('[data-ontology-extract-id]').forEach(button => {
+  root.querySelectorAll('[data-ontology-extract-id]').forEach(button => {
     button.addEventListener('click', () => handleWritingOntologyExtract(button.dataset.ontologyExtractId));
   });
-  node.querySelectorAll('[data-consistency-check-id]').forEach(button => {
+  root.querySelectorAll('[data-consistency-check-id]').forEach(button => {
     button.addEventListener('click', () => handleWritingConsistencyCheck(button.dataset.consistencyCheckId));
   });
 }
@@ -948,113 +957,133 @@ function selectedWritingLabel(chapter) {
 }
 
 function renderEpisodeCard(writing) {
-  const changes = writing.ontology_changes || [];
   const versions = writing.versions || [];
   return `
-    <article class="episode-card">
-      <div class="episode-header">
+    <article class="episode-card writing-only-card">
+      <div class="episode-header writing-only-header">
         <div>
           <span class="episode-number">${writing.episode ?? writing.chapter ?? '-'}화</span>
           <h3>${escapeHtml(writing.title.replace(/^\d+화 · /, ''))}</h3>
-          <p class="muted">연결 장면: ${escapeHtml(sceneDisplayName(writing.scene_id))}</p>
           <p class="muted">최신 저장본 · 버전 ${writing.revision || 1}</p>
         </div>
-        <div class="episode-metrics">
-          <span>설정 ${writing.impact?.referenced_entities?.length || 0}</span>
-          <span>관계 ${writing.impact?.relation_changes?.length || 0}</span>
-          <span>지식 ${writing.impact?.knowledge_changes?.length || 0}</span>
-        </div>
       </div>
-      <div class="episode-content">
-        <div class="writing-editor-card">
-          <label>
-            화 제목
-            <input id="writing-title-${escapeHtml(writing.id)}" value="${escapeHtml(writing.title)}" />
-          </label>
-          <label>
-            원고 편집
-            <textarea id="writing-body-${escapeHtml(writing.id)}" rows="12">${escapeHtml(writing.body)}</textarea>
-          </label>
-          <label>
-            저장 메모
-            <input id="writing-note-${escapeHtml(writing.id)}" value="사용자 원고 저장" />
-          </label>
-          <div class="writing-actions">
-            <button type="button" data-save-writing-id="${escapeHtml(writing.id)}">원고 저장</button>
-            <span id="writing-save-status-${escapeHtml(writing.id)}" class="muted">저장하면 이전 본문은 버전 기록에 남습니다.</span>
-          </div>
-          <div class="paragraph-editor-card">
-            <div class="section-head compact-section-head">
-              <div>
-                <h4>AI 수정</h4>
-                <p class="muted">원고 전체와 현재 설정을 함께 전달해 흐름 구성, 원고 작성, 설정 변화 확인을 나누어 검토합니다.</p>
-              </div>
-            </div>
-            <label>
-              수정 지시
-              <textarea id="paragraph-instruction-${escapeHtml(writing.id)}" rows="4" placeholder="예: 시온의 동요를 더 선명하게 하고, 새 설정 변화가 있으면 후보로 분리"></textarea>
-            </label>
-            <div class="sequence-strip compact-sequence">
-              <span>현재 설정 기반 흐름 구성</span>
-              <span>원고 작성</span>
-              <span>설정 변화 확인</span>
-            </div>
-            <div class="writing-actions">
-              <button type="button" data-paragraph-edit-id="${escapeHtml(writing.id)}">AI 수정 미리보기</button>
-              <button type="button" class="secondary-button" data-paragraph-apply-id="${escapeHtml(writing.id)}">적용</button>
-              <button type="button" class="secondary-button" data-paragraph-cancel-id="${escapeHtml(writing.id)}">취소</button>
-            </div>
-            <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">수정 지시를 입력하면 원고 전체와 현재 설정을 기준으로 변경안을 만듭니다.</div>
-          </div>
-          <div class="paragraph-editor-card">
-            <div class="section-head compact-section-head">
-              <div>
-                <h4>모순 검사</h4>
-                <p class="muted">장면 연결·시간 흐름·설정 후보 처리 상태를 점검하고 다음 집필 작업을 제안합니다.</p>
-              </div>
-            </div>
-            <div class="writing-actions">
-              <button type="button" data-consistency-check-id="${escapeHtml(writing.id)}">모순 검사 실행</button>
-            </div>
-            <div id="consistency-check-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 저장/설정 감지 전후에 누르면 현재 화의 흐름과 설정 충돌을 빠르게 확인합니다.</div>
-          </div>
-          <div class="paragraph-editor-card">
-            <div class="section-head compact-section-head">
-              <div>
-                <h4>설정 변화 감지</h4>
-                <p class="muted">이 화 원고에서 새로 생긴 인물·관계·비밀·상태 변화를 찾아, 작가가 승인할 후보만 분리합니다.</p>
-              </div>
-            </div>
-            <label>
-              감지 지시
-              <textarea id="ontology-extract-instruction-${escapeHtml(writing.id)}" rows="3" placeholder="예: 신규 인물·관계·지식·상태 변화와 모순만 후보로 분리"></textarea>
-            </label>
-            <div class="sequence-strip compact-sequence">
-              <span>회차 원고 읽기</span>
-              <span>기존 설정과 비교</span>
-              <span>승인할 후보만 분리</span>
-            </div>
-            <div class="writing-actions">
-              <button type="button" data-ontology-extract-id="${escapeHtml(writing.id)}">설정 변화 감지</button>
-            </div>
-            <div id="ontology-extract-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 입력/수정 후 누르면 승인 가능한 설정 업데이트 후보로 분리합니다.</div>
-          </div>
-          <details class="manuscript-preview">
-            <summary>설정 하이라이트 미리보기</summary>
-            <div class="prose-block manuscript">${highlightOntologyText(writing.body, writing.impact)}</div>
-          </details>
-          <details class="version-history" ${versions.length ? '' : 'open'}>
-            <summary>버전 기록 · ${versions.length}개</summary>
-            ${versions.length ? `<div class="version-list">${versions.map(renderWritingVersion).join('')}</div>` : '<p class="muted">아직 이전 버전이 없습니다.</p>'}
-          </details>
+      <div class="writing-editor-card">
+        <label>
+          화 제목
+          <input id="writing-title-${escapeHtml(writing.id)}" value="${escapeHtml(writing.title)}" />
+        </label>
+        <label>
+          원고 편집
+          <textarea id="writing-body-${escapeHtml(writing.id)}" rows="18">${escapeHtml(writing.body)}</textarea>
+        </label>
+        <label>
+          저장 메모
+          <input id="writing-note-${escapeHtml(writing.id)}" value="사용자 원고 저장" />
+        </label>
+        <div class="writing-actions">
+          <button type="button" data-save-writing-id="${escapeHtml(writing.id)}">원고 저장</button>
+          <span id="writing-save-status-${escapeHtml(writing.id)}" class="muted">저장하면 이전 본문은 버전 기록에 남습니다.</span>
         </div>
-        <aside class="episode-ontology">
-          <strong>이 화의 설정 변화</strong>
-          ${changes.length ? `<div class="change-list">${changes.map(renderOntologyChange).join('')}</div>` : '<p class="muted">명시 변화 없음</p>'}
-          ${renderImpact(writing.impact)}
-        </aside>
+        <details class="version-history" ${versions.length ? '' : 'open'}>
+          <summary>버전 기록 · ${versions.length}개</summary>
+          ${versions.length ? `<div class="version-list">${versions.map(renderWritingVersion).join('')}</div>` : '<p class="muted">아직 이전 버전이 없습니다.</p>'}
+        </details>
       </div>
     </article>
+  `;
+}
+
+function renderWritingAssistant(writing) {
+  const target = document.getElementById('writing-assistant-tools');
+  if (!target) return;
+  if (!writing) {
+    target.innerHTML = `
+      <b>선택한 화 보조 도구</b>
+      <p class="muted">원고를 선택하면 이 화의 장면, 검증 이슈, 설정 변화를 여기에 정리합니다.</p>
+    `;
+    return;
+  }
+  target.innerHTML = renderEpisodeSupportCard(writing);
+}
+
+function renderEpisodeSupportCard(writing) {
+  const changes = writing.ontology_changes || [];
+  return `
+    <div class="assistant-selected-writing">
+      <span class="selected-episode-label">${formatWritingFileName(writing)}</span>
+      <h3>선택한 화 보조 도구</h3>
+      <p class="muted">연결 장면: ${escapeHtml(sceneDisplayName(writing.scene_id))}</p>
+      <div class="episode-metrics assistant-metrics">
+        <span>설정 ${writing.impact?.referenced_entities?.length || 0}</span>
+        <span>관계 ${writing.impact?.relation_changes?.length || 0}</span>
+        <span>지식 ${writing.impact?.knowledge_changes?.length || 0}</span>
+      </div>
+      <div class="paragraph-editor-card assistant-tool-card">
+        <div class="section-head compact-section-head">
+          <div>
+            <h4>AI 수정</h4>
+            <p class="muted">원고 전체와 현재 설정을 함께 전달해 흐름 구성, 원고 작성, 설정 변화 확인을 나누어 검토합니다.</p>
+          </div>
+        </div>
+        <label>
+          수정 지시
+          <textarea id="paragraph-instruction-${escapeHtml(writing.id)}" rows="4" placeholder="예: 시온의 동요를 더 선명하게 하고, 새 설정 변화가 있으면 후보로 분리"></textarea>
+        </label>
+        <div class="sequence-strip compact-sequence">
+          <span>현재 설정 기반 흐름 구성</span>
+          <span>원고 작성</span>
+          <span>설정 변화 확인</span>
+        </div>
+        <div class="writing-actions">
+          <button type="button" data-paragraph-edit-id="${escapeHtml(writing.id)}">AI 수정 미리보기</button>
+          <button type="button" class="secondary-button" data-paragraph-apply-id="${escapeHtml(writing.id)}">적용</button>
+          <button type="button" class="secondary-button" data-paragraph-cancel-id="${escapeHtml(writing.id)}">취소</button>
+        </div>
+        <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">수정 지시를 입력하면 원고 전체와 현재 설정을 기준으로 변경안을 만듭니다.</div>
+      </div>
+      <div class="paragraph-editor-card assistant-tool-card">
+        <div class="section-head compact-section-head">
+          <div>
+            <h4>모순 검사</h4>
+            <p class="muted">장면 연결·시간 흐름·설정 후보 처리 상태를 점검하고 다음 집필 작업을 제안합니다.</p>
+          </div>
+        </div>
+        <div class="writing-actions">
+          <button type="button" data-consistency-check-id="${escapeHtml(writing.id)}">모순 검사 실행</button>
+        </div>
+        <div id="consistency-check-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 저장/설정 감지 전후에 누르면 현재 화의 흐름과 설정 충돌을 빠르게 확인합니다.</div>
+      </div>
+      <div class="paragraph-editor-card assistant-tool-card">
+        <div class="section-head compact-section-head">
+          <div>
+            <h4>설정 변화 감지</h4>
+            <p class="muted">이 화 원고에서 새로 생긴 인물·관계·비밀·상태 변화를 찾아, 작가가 승인할 후보만 분리합니다.</p>
+          </div>
+        </div>
+        <label>
+          감지 지시
+          <textarea id="ontology-extract-instruction-${escapeHtml(writing.id)}" rows="3" placeholder="예: 신규 인물·관계·지식·상태 변화와 모순만 후보로 분리"></textarea>
+        </label>
+        <div class="sequence-strip compact-sequence">
+          <span>회차 원고 읽기</span>
+          <span>기존 설정과 비교</span>
+          <span>승인할 후보만 분리</span>
+        </div>
+        <div class="writing-actions">
+          <button type="button" data-ontology-extract-id="${escapeHtml(writing.id)}">설정 변화 감지</button>
+        </div>
+        <div id="ontology-extract-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 입력/수정 후 누르면 승인 가능한 설정 업데이트 후보로 분리합니다.</div>
+      </div>
+      <details class="manuscript-preview">
+        <summary>설정 하이라이트 미리보기</summary>
+        <div class="prose-block manuscript">${highlightOntologyText(writing.body, writing.impact)}</div>
+      </details>
+      <div class="assistant-tool-card">
+        <strong>이 화의 설정 변화</strong>
+        ${changes.length ? `<div class="change-list">${changes.map(renderOntologyChange).join('')}</div>` : '<p class="muted">명시 변화 없음</p>'}
+        ${renderImpact(writing.impact)}
+      </div>
+    </div>
   `;
 }
 

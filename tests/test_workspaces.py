@@ -742,6 +742,28 @@ def test_writing_workspace_uses_left_explorer_instead_of_center_episode_picker()
     assert '<div class="control-title">화 선택</div>' not in script
 
 
+def test_writing_editor_keeps_support_panels_on_right_assistant_rail() -> None:
+    client = TestClient(create_app())
+
+    html = client.get("/").text
+    script = client.get("/static/app.js").text
+    combined = html + "\n" + script
+
+    assert 'id="writing-assistant-tools"' in html
+    assert 'id="assistant-scenes"' in html
+    assert 'id="assistant-issues"' in html
+    assert "renderWritingAssistant(selected)" in script
+    assert "renderEpisodeSupportCard" in script
+    assert "bindWritingActionHandlers" in script
+    assert "episode-ontology" not in script
+    assert "renderEpisodeSupportCard(selected)" not in script.split("function renderEpisodeCard", 1)[1].split("function renderWritingAssistant", 1)[0]
+    assert "data-consistency-check-id" not in script.split("function renderEpisodeCard", 1)[1].split("function renderWritingAssistant", 1)[0]
+    assert "data-ontology-extract-id" not in script.split("function renderEpisodeCard", 1)[1].split("function renderWritingAssistant", 1)[0]
+    assert 'id="scenes"' not in html.split('<section id="writings-section"', 1)[1].split('<aside class="ide-assistant-rail"', 1)[0]
+    assert 'id="issues"' not in html.split('<section id="writings-section"', 1)[1].split('<aside class="ide-assistant-rail"', 1)[0]
+    assert "중앙 원고에는 제목·본문·저장만 남기고" in combined
+
+
 def test_main_dashboard_uses_tabs_to_hide_inactive_sections() -> None:
     client = TestClient(create_app())
 

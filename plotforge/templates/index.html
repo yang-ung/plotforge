@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{ project_name }} · {{ page_title }}</title>
-    <link rel="stylesheet" href="/static/styles.css?v=d353779-file-list-no-picker" />
+    <link rel="stylesheet" href="/static/styles.css?v=assistant-rail-writing-tools" />
   </head>
   <body>
     <div class="plotforge-ide-shell">
@@ -309,17 +309,6 @@
         <div id="writings" class="stack"></div>
       </section>
 
-      <section class="panel two-column tab-panel is-hidden" data-tab-panel="writing">
-        <div>
-          <h2>장면</h2>
-          <div id="scenes" class="stack"></div>
-        </div>
-        <div>
-          <h2>검증 이슈</h2>
-          <div id="issues" class="stack"></div>
-        </div>
-      </section>
-
       <section id="story-hooks-section" class="panel tab-panel is-hidden" data-tab-panel="writing">
         <div class="section-head">
           <div>
@@ -387,7 +376,19 @@
         </div>
         <div class="assistant-card">
           <b>오늘의 작업 큐</b>
-          <p class="muted">모순 검사, 설정 변화 감지, 미회수 떡밥을 원고 옆에서 바로 처리합니다.</p>
+          <p class="muted">중앙 원고에는 제목·본문·저장만 남기고, 모순 검사와 설정 변화 감지는 오른쪽에서 처리합니다.</p>
+        </div>
+        <div id="writing-assistant-tools" class="assistant-card writing-assistant-tools">
+          <b>선택한 화 보조 도구</b>
+          <p class="muted">원고를 선택하면 이 화의 장면, 검증 이슈, 설정 변화를 여기에 정리합니다.</p>
+        </div>
+        <div class="assistant-card">
+          <b>장면</b>
+          <div id="assistant-scenes" class="stack compact-assistant-stack"></div>
+        </div>
+        <div class="assistant-card">
+          <b>검증 이슈</b>
+          <div id="assistant-issues" class="stack compact-assistant-stack"></div>
         </div>
         <div class="assistant-card">
           <b>집필에 집중</b>
@@ -402,6 +403,6 @@
       </footer>
     </div>
 
-    <script src="/static/app.js?v=d353779-file-list-no-picker" defer></script>
+    <script src="/static/app.js?v=assistant-rail-writing-tools" defer></script>
   </body>
 </html>

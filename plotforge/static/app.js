@@ -652,8 +652,7 @@ function renderWritings(writings) {
   const selected = sorted.find(writing => writing.id === selectedWritingId) || sorted[0];
   selectedWritingId = selected.id;
   node.innerHTML = `
-    <div class="episode-board">
-      <div class="selected-episode-label">${formatWritingFileName(selected)}</div>
+    <div class="episode-board writing-fill-stage">
       <div class="episode-list single-episode">
         ${renderEpisodeCard(selected)}
       </div>
@@ -960,31 +959,24 @@ function renderEpisodeCard(writing) {
   const versions = writing.versions || [];
   return `
     <article class="episode-card writing-only-card">
-      <div class="episode-header writing-only-header">
-        <div>
-          <span class="episode-number">${writing.episode ?? writing.chapter ?? '-'}화</span>
-          <h3>${escapeHtml(writing.title.replace(/^\d+화 · /, ''))}</h3>
-          <p class="muted">최신 저장본 · 버전 ${writing.revision || 1}</p>
-        </div>
-      </div>
       <div class="writing-editor-card">
-        <label>
-          화 제목
+        <label class="writing-title-line">
+          <span class="visually-hidden">화 제목</span>
           <input id="writing-title-${escapeHtml(writing.id)}" value="${escapeHtml(writing.title)}" />
         </label>
-        <label>
-          원고 편집
-          <textarea id="writing-body-${escapeHtml(writing.id)}" rows="18">${escapeHtml(writing.body)}</textarea>
+        <label class="writing-body-line">
+          <span class="visually-hidden">원고 편집</span>
+          <textarea id="writing-body-${escapeHtml(writing.id)}" rows="22">${escapeHtml(writing.body)}</textarea>
         </label>
-        <label>
-          저장 메모
-          <input id="writing-note-${escapeHtml(writing.id)}" value="사용자 원고 저장" />
-        </label>
-        <div class="writing-actions">
+        <div class="writing-actions writing-save-line">
+          <label class="writing-note-inline">
+            <span class="visually-hidden">저장 메모</span>
+            <input id="writing-note-${escapeHtml(writing.id)}" value="사용자 원고 저장" />
+          </label>
           <button type="button" data-save-writing-id="${escapeHtml(writing.id)}">원고 저장</button>
-          <span id="writing-save-status-${escapeHtml(writing.id)}" class="muted">저장하면 이전 본문은 버전 기록에 남습니다.</span>
+          <span id="writing-save-status-${escapeHtml(writing.id)}" class="muted">버전 ${writing.revision || 1}</span>
         </div>
-        <details class="version-history" ${versions.length ? '' : 'open'}>
+        <details class="version-history compact-version-history">
           <summary>버전 기록 · ${versions.length}개</summary>
           ${versions.length ? `<div class="version-list">${versions.map(renderWritingVersion).join('')}</div>` : '<p class="muted">아직 이전 버전이 없습니다.</p>'}
         </details>

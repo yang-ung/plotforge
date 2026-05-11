@@ -550,8 +550,6 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "인물" in combined
     assert "집필물" in combined
     assert "화별 원고" in combined
-    assert "연재 단위는 1화·2화처럼 ‘화’로 표시" in combined
-    assert "작품 시간축은 1장·2장처럼 ‘장’으로 표시" in combined
     assert "화별 원고 목록" in combined
     assert "화 선택" not in combined
     assert "회차 선택" not in combined
@@ -581,7 +579,7 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}" in script
     assert "원고 저장" in combined
     assert "버전 기록" in combined
-    assert "최신 저장본" in combined
+
     assert "설정 업데이트 후보" in combined
     assert "승인" in combined
     assert "반려" in combined
@@ -762,6 +760,36 @@ def test_writing_editor_keeps_support_panels_on_right_assistant_rail() -> None:
     assert 'id="scenes"' not in html.split('<section id="writings-section"', 1)[1].split('<aside class="ide-assistant-rail"', 1)[0]
     assert 'id="issues"' not in html.split('<section id="writings-section"', 1)[1].split('<aside class="ide-assistant-rail"', 1)[0]
     assert "중앙 원고에는 제목·본문·저장만 남기고" in combined
+
+
+def test_center_writing_stage_is_only_the_manuscript_editor() -> None:
+    client = TestClient(create_app())
+
+    html = client.get("/").text
+    script = client.get("/static/app.js").text
+    styles = client.get("/static/styles.css").text
+    writing_section = html.split('<section id="writings-section"', 1)[1].split('<section id="story-hooks-section"', 1)[0]
+    render_writings = script.split("function renderWritings", 1)[1].split("function bindWritingActionHandlers", 1)[0]
+
+    assert "화별 원고" not in writing_section
+    assert "연재 단위는 1화·2화처럼" not in writing_section
+    assert "작품 시간축은 1장·2장처럼" not in writing_section
+    assert "selected-episode-label" not in render_writings
+    assert "formatWritingFileName(selected)" not in render_writings
+    assert "writing-focus-stage" in html
+    assert "writing-fill-stage" in render_writings
+    episode_card = script.split("function renderEpisodeCard", 1)[1].split("function renderWritingAssistant", 1)[0]
+    assert "writing-only-header" not in episode_card
+    assert "최신 저장본" not in episode_card
+    assert "저장하면 이전 본문" not in episode_card
+    assert 'visually-hidden">화 제목' in episode_card
+    assert 'visually-hidden">원고 편집' in episode_card
+    assert 'visually-hidden">저장 메모' in episode_card
+    assert "max-width: none" in styles
+
+    assert "writing-fill-stage" in script
+    assert "height: 100%" in styles
+    assert "min-height: 0" in styles
 
 
 def test_main_dashboard_uses_tabs_to_hide_inactive_sections() -> None:

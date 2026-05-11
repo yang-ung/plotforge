@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{ project_name }} · {{ page_title }}</title>
-    <link rel="stylesheet" href="/static/styles.css?v=assistant-rail-writing-tools" />
+    <link rel="stylesheet" href="/static/styles.css?v=writing-fill-stage" />
   </head>
   <body>
     <div class="plotforge-ide-shell">
@@ -303,9 +303,7 @@
         <div id="graph" class="graph-view"></div>
       </section>
 
-      <section id="writings-section" class="panel tab-panel is-hidden" data-tab-panel="writing">
-        <h2>화별 원고</h2>
-        <p class="muted">연재 단위는 1화·2화처럼 ‘화’로 표시하고, 작품 시간축은 1장·2장처럼 ‘장’으로 표시합니다. 한 화가 여러 장면/장에 걸칠 수 있어 원고와 시간축을 분리해 봅니다.</p>
+      <section id="writings-section" class="writing-focus-stage tab-panel is-hidden" data-tab-panel="writing">
         <div id="writings" class="stack"></div>
       </section>
 
@@ -403,6 +401,6 @@
       </footer>
     </div>
 
-    <script src="/static/app.js?v=assistant-rail-writing-tools" defer></script>
+    <script src="/static/app.js?v=writing-fill-stage" defer></script>
   </body>
 </html>

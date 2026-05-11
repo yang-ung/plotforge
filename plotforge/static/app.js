@@ -649,36 +649,12 @@ function renderWritings(writings) {
   selectedWritingId = selected.id;
   node.innerHTML = `
     <div class="episode-board">
-      <div class="episode-tabs" aria-label="화 선택">
-        <div class="control-title">화 선택</div>
-        <div class="episode-tab-row">
-          ${sorted.map(writing => `
-            <button class="episode-tab ${writing.id === selected.id ? 'active' : ''}" type="button" data-writing-id="${escapeHtml(writing.id)}">
-              <strong>${writing.episode ?? writing.chapter ?? '-'}화</strong>
-              <span>${escapeHtml(writing.title.replace(/^\d+화 · /, ''))}</span>
-              <small>작품 시간축 ${writing.chapter ?? writing.episode ?? '-'}장</small>
-            </button>
-          `).join('')}
-        </div>
-      </div>
-      <div class="selected-episode-label">선택한 화 · ${selected.episode ?? selected.chapter ?? '-'}화</div>
+      <div class="selected-episode-label">${formatWritingFileName(selected)}</div>
       <div class="episode-list single-episode">
         ${renderEpisodeCard(selected)}
       </div>
     </div>
   `;
-  node.querySelectorAll('[data-writing-id]').forEach(button => {
-    button.addEventListener('click', () => {
-      selectedWritingId = button.dataset.writingId;
-      const writing = sorted.find(item => item.id === selectedWritingId);
-      syncGraphToWriting(writing);
-      const marketEpisodeSelect = document.getElementById('market-episode-id');
-      if (marketEpisodeSelect) marketEpisodeSelect.value = selectedWritingId;
-      renderExplorerWritingList(sorted);
-      renderWritings(sorted);
-      renderGraph(workspacePayload.graph);
-    });
-  });
   node.querySelectorAll('[data-save-writing-id]').forEach(button => {
     button.addEventListener('click', () => saveWritingDraft(button.dataset.saveWritingId));
   });

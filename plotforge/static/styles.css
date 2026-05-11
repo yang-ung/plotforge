@@ -423,13 +423,6 @@ button:disabled { opacity: 0.65; cursor: progress; }
 
 .episode-board { display: grid; gap: 16px; }
 .episode-list { display: grid; gap: 16px; }
-.episode-tabs { border: 1px solid var(--border); border-radius: 18px; padding: 14px; background: rgba(255,255,255,0.025); }
-.episode-tab-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 2px; }
-.episode-tab { min-width: 180px; display: grid; gap: 4px; text-align: left; color: var(--muted-2); border: 1px solid var(--border); background: rgba(255,255,255,0.035); }
-.episode-tab strong { color: var(--text); }
-.episode-tab span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.episode-tab small { color: var(--muted); }
-.episode-tab.active { border-color: rgba(34,211,238,0.62); background: rgba(34,211,238,0.12); box-shadow: 0 0 24px rgba(34,211,238,0.16); }
 .selected-episode-label { color: var(--accent-2); font-size: 13px; letter-spacing: .04em; }
 .single-episode { align-items: start; }
 .episode-card {
@@ -528,15 +521,15 @@ pre { white-space: pre-wrap; word-break: break-word; }
   .workspace-list { grid-template-columns: 1fr; }
   .workspace-create-entry { align-items: stretch; flex-direction: column; }
   .workspace-create-entry button { width: 100%; }
-  .workspace-chip, .episode-tab { min-height: 72px; }
+  .workspace-chip { min-height: 72px; }
   .compact-label { min-width: 0; width: 100%; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat { padding: 12px; }
   .generator-form { gap: 12px; }
   .graph-panel { overflow: visible; }
   .graph-controls { padding: 12px; gap: 12px; }
-  .filter-row, .timeline-scale, .episode-tab-row, .sequence-strip { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 6px; scroll-snap-type: x proximity; }
-  .filter-pill, .timeline-scale button, .episode-tab, .sequence-strip span { flex: 0 0 auto; scroll-snap-align: start; }
+  .filter-row, .timeline-scale, .sequence-strip { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 6px; scroll-snap-type: x proximity; }
+  .filter-pill, .timeline-scale button, .sequence-strip span { flex: 0 0 auto; scroll-snap-align: start; }
   .graph-shell { overflow-x: visible; padding-bottom: 0; }
   .graph-canvas-scroll { overflow-x: auto; padding-bottom: 8px; max-width: 100%; }
   .graph-canvas { min-width: 680px; min-height: 430px; border-radius: 18px; }

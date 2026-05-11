@@ -552,8 +552,8 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "화별 원고" in combined
     assert "연재 단위는 1화·2화처럼 ‘화’로 표시" in combined
     assert "작품 시간축은 1장·2장처럼 ‘장’으로 표시" in combined
-    assert "화 선택" in combined
-    assert "선택한 화" in combined
+    assert "화별 원고 목록" in combined
+    assert "화 선택" not in combined
     assert "회차 선택" not in combined
     assert "선택 회차" not in combined
     assert "그래프 캔버스" in combined
@@ -573,7 +573,7 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert 'id="entities"' not in html
     assert 'id="relations"' not in html
     assert 'id="knowledge"' not in html
-    assert "episode-tabs" in script
+    assert "episode-tabs" not in script
     assert "selectedWritingId" in script
     assert "syncGraphToWriting" in script
     assert "/api/ai/workspaces/chat" in script
@@ -724,6 +724,22 @@ def test_writer_ide_activity_bar_and_episode_list_are_real_navigation() -> None:
     assert "원고 열기" not in combined
     assert "writing.summary" not in script
     assert "의미없는 장식" not in combined
+
+
+def test_writing_workspace_uses_left_explorer_instead_of_center_episode_picker() -> None:
+    client = TestClient(create_app())
+
+    script = client.get("/static/app.js").text
+    styles = client.get("/static/styles.css").text
+    combined = script + "\n" + styles
+
+    assert "renderWritings" in script
+    assert "renderEpisodeCard(selected)" in script
+    assert "episode-tabs" not in combined
+    assert "episode-tab-row" not in combined
+    assert "data-writing-id" not in script
+    assert "aria-label=\"화 선택\"" not in script
+    assert '<div class="control-title">화 선택</div>' not in script
 
 
 def test_main_dashboard_uses_tabs_to_hide_inactive_sections() -> None:

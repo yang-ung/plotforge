@@ -78,6 +78,11 @@ class WritingOntologyExtractRequest(BaseModel):
     model: str | None = None
 
 
+class StoryHookUpdateRequest(BaseModel):
+    status: str = Field(min_length=1)
+    note: str = Field(default="")
+
+
 @dataclass(frozen=True)
 class WorkspaceBundle:
     id: str
@@ -90,7 +95,15 @@ _CUSTOM_WRITING_OVERRIDES: dict[str, dict[str, dict[str, Any]]] = {}
 _CUSTOM_WRITING_ADDITIONS: dict[str, list[dict[str, Any]]] = {}
 _CUSTOM_ONTOLOGY_DECISIONS: dict[str, dict[str, str]] = {}
 _CUSTOM_ONTOLOGY_CANDIDATES: dict[str, list[dict[str, Any]]] = {}
+_CUSTOM_STORY_HOOK_OVERRIDES: dict[str, dict[str, dict[str, Any]]] = {}
 _LOADED_CUSTOM_PATH: Path | None = None
+
+STORY_HOOK_STATUS_LABELS = {
+    "open": "미회수",
+    "active": "진행 중",
+    "resolved": "회수 완료",
+    "dropped": "폐기",
+}
 
 PREDICATE_KOREAN = {
     "member_of": "소속",
@@ -232,6 +245,7 @@ def workspace_payload(workspace_id: str) -> dict[str, Any]:
         "scenes": [_scene_payload(scene, workspace) for scene in workspace.scenes.values()],
         "scene_validation_issues": [_issue_payload(issue, workspace) for issue in workspace.all_scene_issues()],
         "writings": writings,
+        "story_hooks": story_hooks_for_bundle(workspace_id, bundle, writings=writings),
         "ontology_candidates": candidates,
         "graph": _graph_payload(workspace, approved_candidates),
     }
@@ -558,7 +572,7 @@ def check_writing_consistency(workspace_id: str, writing_id: str) -> dict[str, A
             "type": "ontology_impact",
             "status": "ok" if impact["referenced_entities"] else "warn",
             "label": "원고-온톨로지 연결 밀도",
-            "detail": f"언급 엔티티 {len(impact['referenced_entities'])}개 · 관계 변화 {len(impact['relation_changes'])}개 · 지식 변화 {len(impact['knowledge_changes'])}개를 감지했습니다.",
+            "detail": f"언급 설정 {len(impact['referenced_entities'])}개 · 관계 변화 {len(impact['relation_changes'])}개 · 지식 변화 {len(impact['knowledge_changes'])}개를 감지했습니다.",
         }
     )
 
@@ -570,7 +584,7 @@ def check_writing_consistency(workspace_id: str, writing_id: str) -> dict[str, A
     else:
         verdict = {"status": "ok", "label": "안정", "detail": "장면 연결, 후보 처리, 온톨로지 감지가 안정적입니다."}
 
-    next_actions = ["회차 온톨로지 추출로 신규/변경/충돌 후보를 최신화하세요."]
+    next_actions = ["설정 변화 감지로 신규/변경/충돌 후보를 최신화하세요."]
     if pending_candidates:
         next_actions.append("온톨로지 탭에서 이 화의 검토 대기 후보를 승인/반려하세요.")
     if any(item["type"] == "scene_link" and item["status"] == "warn" for item in checks):
@@ -899,6 +913,157 @@ def decide_ontology_candidate(workspace_id: str, candidate_id: str, status: str)
     return {"workspace_id": workspace_id, "candidate": candidate}
 
 
+def story_hooks_for_bundle(workspace_id: str, bundle: WorkspaceBundle, *, writings: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    writing_payloads = writings if writings is not None else [_writing_payload(writing, bundle.workspace) for writing in bundle.writings]
+    hooks = [_enrich_story_hook(hook, writing_payloads) for hook in _base_story_hooks(workspace_id, bundle)]
+    overrides = _CUSTOM_STORY_HOOK_OVERRIDES.get(workspace_id, {})
+    result: list[dict[str, Any]] = []
+    for hook in hooks:
+        merged = {**hook, **overrides.get(str(hook.get("id")), {})}
+        merged["status_label"] = STORY_HOOK_STATUS_LABELS.get(str(merged.get("status") or "open"), "미회수")
+        merged["next_actions"] = _story_hook_next_actions(merged)
+        result.append(merged)
+    status_order = {"open": 0, "active": 1, "resolved": 2, "dropped": 3}
+    return sorted(result, key=lambda item: (status_order.get(str(item.get("status")), 9), item.get("introduced_in") or 999, str(item.get("title") or "")))
+
+
+def update_story_hook(workspace_id: str, hook_id: str, request: StoryHookUpdateRequest) -> dict[str, Any]:
+    registry = build_workspace_registry()
+    if workspace_id not in registry:
+        raise KeyError(workspace_id)
+    status = request.status.strip()
+    if status not in STORY_HOOK_STATUS_LABELS:
+        raise KeyError(status)
+    hooks = story_hooks_for_bundle(workspace_id, registry[workspace_id])
+    existing = next((hook for hook in hooks if hook.get("id") == hook_id), None)
+    if existing is None:
+        raise KeyError(hook_id)
+    override = {
+        "status": status,
+        "note": request.note.strip(),
+        "updated_at": _utc_now_iso(),
+    }
+    _CUSTOM_STORY_HOOK_OVERRIDES.setdefault(workspace_id, {})[hook_id] = override
+    _save_custom_workspaces()
+    updated = next(hook for hook in story_hooks_for_bundle(workspace_id, build_workspace_registry()[workspace_id]) if hook.get("id") == hook_id)
+    return {"workspace_id": workspace_id, "story_hook": updated}
+
+
+def _base_story_hooks(workspace_id: str, bundle: WorkspaceBundle) -> list[dict[str, Any]]:
+    if workspace_id == "royal-mystery":
+        return [
+            {
+                "id": "hook_royal_letter_sender",
+                "title": "익명 편지의 발신자",
+                "description": "왕의 독살을 알린 편지를 누가, 왜 보냈는지 아직 밝혀지지 않았습니다.",
+                "status": "open",
+                "introduced_in": 1,
+                "planned_resolution_in": 4,
+                "related_entities": ["아린", "시온", "북부파"],
+                "keywords": ["익명 편지", "편지", "독살"],
+            },
+            {
+                "id": "hook_royal_sion_silence",
+                "title": "시온이 침묵한 이유",
+                "description": "시온은 독살 정황을 알고도 숨기고 있으며, 이 침묵의 대가가 다음 갈등으로 이어집니다.",
+                "status": "active",
+                "introduced_in": 2,
+                "planned_resolution_in": 5,
+                "related_entities": ["시온", "아린"],
+                "keywords": ["시온", "침묵", "숨긴"],
+            },
+            {
+                "id": "hook_royal_northern_messenger",
+                "title": "북부파 밀사의 행방",
+                "description": "성문 밖으로 사라진 밀사가 어느 세력에게 정보를 넘기는지 추적해야 합니다.",
+                "status": "open",
+                "introduced_in": 2,
+                "planned_resolution_in": 3,
+                "related_entities": ["북부파", "아린"],
+                "keywords": ["북부파", "밀사", "성문"],
+            },
+        ]
+    if workspace_id == "star-archive":
+        return [
+            {
+                "id": "hook_star_deleted_record",
+                "title": "삭제된 항성 기록의 원본",
+                "description": "누가 원본 기록을 지웠고 어디에 백업했는지 아직 남은 질문입니다.",
+                "status": "open",
+                "introduced_in": 1,
+                "planned_resolution_in": 4,
+                "related_entities": ["린", "오르트 의회", "기록 보관소"],
+                "keywords": ["항성 기록", "삭제", "기록"],
+            },
+            {
+                "id": "hook_star_noa_order",
+                "title": "노아의 비밀 명령",
+                "description": "노아가 린을 보호하는지 감시하는지 독자가 판단해야 하는 복선입니다.",
+                "status": "active",
+                "introduced_in": 2,
+                "planned_resolution_in": 5,
+                "related_entities": ["노아", "린", "오르트 의회"],
+                "keywords": ["노아", "명령", "감시"],
+            },
+        ]
+    hooks: list[dict[str, Any]] = []
+    for writing in bundle.writings:
+        for index, change in enumerate(writing.get("ontology_changes") or [], start=1):
+            target_name = str(change.get("target_name") or "").strip()
+            if change.get("target_type") in {"후킹", "떡밥", "복선"} or "후킹" in str(change.get("description") or ""):
+                hooks.append(
+                    {
+                        "id": f"hook_{writing.get('id')}_{index}",
+                        "title": target_name or "첫 사건의 의문",
+                        "description": str(change.get("description") or target_name),
+                        "status": "open",
+                        "introduced_in": writing.get("episode") or writing.get("chapter") or 1,
+                        "planned_resolution_in": None,
+                        "related_entities": [],
+                        "keywords": [target_name] if target_name else [],
+                    }
+                )
+    return hooks
+
+
+def _enrich_story_hook(hook: dict[str, Any], writings: list[dict[str, Any]]) -> dict[str, Any]:
+    keywords = [str(keyword) for keyword in hook.get("keywords") or [] if str(keyword).strip()]
+    related_writings = []
+    for writing in writings:
+        haystack = " ".join(
+            [
+                str(writing.get("title") or ""),
+                str(writing.get("body") or ""),
+                " ".join(str(change.get("target_name") or "") for change in writing.get("ontology_changes") or []),
+                " ".join(str(change.get("description") or "") for change in writing.get("ontology_changes") or []),
+            ]
+        )
+        if any(keyword and keyword in haystack for keyword in keywords):
+            related_writings.append({"id": writing.get("id"), "episode": writing.get("episode"), "title": writing.get("title")})
+    return {
+        **hook,
+        "status_label": STORY_HOOK_STATUS_LABELS.get(str(hook.get("status") or "open"), "미회수"),
+        "related_writings": related_writings,
+        "next_actions": _story_hook_next_actions(hook),
+    }
+
+
+def _story_hook_next_actions(hook: dict[str, Any]) -> list[str]:
+    status = str(hook.get("status") or "open")
+    planned = hook.get("planned_resolution_in")
+    if status == "resolved":
+        return ["회수된 단서가 이후 화에서 반복 설명되지 않는지 확인"]
+    if status == "dropped":
+        return ["폐기한 단서가 원고에 남아 독자를 헷갈리게 하지 않는지 정리"]
+    actions = ["다음 화 작업 전에 이 단서를 계속 살릴지 결정"]
+    if planned:
+        actions.append(f"{planned}화 전후에 회수 장면 또는 반전 장면 배치")
+    if status == "active":
+        actions.append("이번 화에서 독자가 알아차릴 수 있는 작은 증거 한 줄 추가")
+    return actions
+
+
+
 def ontology_candidates_for_bundle(workspace_id: str, bundle: WorkspaceBundle, *, include_decided: bool = False) -> list[dict[str, Any]]:
     decisions = _CUSTOM_ONTOLOGY_DECISIONS.get(workspace_id, {})
     candidates: list[dict[str, Any]] = []
@@ -947,6 +1112,7 @@ def _load_custom_workspaces() -> None:
         _CUSTOM_WRITING_ADDITIONS.clear()
         _CUSTOM_ONTOLOGY_DECISIONS.clear()
         _CUSTOM_ONTOLOGY_CANDIDATES.clear()
+        _CUSTOM_STORY_HOOK_OVERRIDES.clear()
         _LOADED_CUSTOM_PATH = path
     if not path or not path.exists():
         return
@@ -974,6 +1140,13 @@ def _load_custom_workspaces() -> None:
     for workspace_id, candidates in payload.get("ontology_candidates", {}).items():
         if isinstance(candidates, list):
             _CUSTOM_ONTOLOGY_CANDIDATES[str(workspace_id)] = [item for item in candidates if isinstance(item, dict)]
+    for workspace_id, overrides in payload.get("story_hook_overrides", {}).items():
+        if isinstance(overrides, dict):
+            _CUSTOM_STORY_HOOK_OVERRIDES[str(workspace_id)] = {
+                str(hook_id): override
+                for hook_id, override in overrides.items()
+                if isinstance(override, dict)
+            }
     for item in payload.get("workspaces", []):
         workspace_id = str(item.get("id") or "").strip()
         if not workspace_id or workspace_id in _CUSTOM_WORKSPACES:
@@ -1004,6 +1177,7 @@ def _save_custom_workspaces() -> None:
         "writing_additions": _CUSTOM_WRITING_ADDITIONS,
         "ontology_decisions": _CUSTOM_ONTOLOGY_DECISIONS,
         "ontology_candidates": _CUSTOM_ONTOLOGY_CANDIDATES,
+        "story_hook_overrides": _CUSTOM_STORY_HOOK_OVERRIDES,
     }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 

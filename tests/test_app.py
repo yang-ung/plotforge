@@ -16,7 +16,7 @@ def test_homepage_serves_plotforge_ui() -> None:
 
     assert response.status_code == 200
     assert "PlotForge" in response.text
-    assert "소설 온톨로지 작업실" in response.text
+    assert "장편 집필·설정 관리 작업실" in response.text
 
 
 def test_workspace_endpoint_returns_demo_entities_scenes_and_issues() -> None:

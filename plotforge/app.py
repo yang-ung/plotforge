@@ -25,6 +25,7 @@ from plotforge.workspaces import (
     NextEpisodeRequest,
     OntologyAgentChatRequest,
     ParagraphEditRequest,
+    StoryHookUpdateRequest,
     UpdateWritingRequest,
     WritingAiEditRequest,
     WritingOntologyExtractRequest,
@@ -40,6 +41,7 @@ from plotforge.workspaces import (
     extract_ontology_from_writing,
     generate_next_episode,
     list_workspaces,
+    update_story_hook,
     update_writing,
     workspace_payload as registry_workspace_payload,
 )
@@ -90,7 +92,7 @@ def create_app(
             "index.html",
             {
                 "project_name": "PlotForge",
-                "page_title": "소설 온톨로지 작업실",
+                "page_title": "장편 집필·설정 관리 작업실",
                 "workspace_name": workspace.project.name,
             },
         )
@@ -156,6 +158,13 @@ def create_app(
             return check_writing_consistency(workspace_id, writing_id)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace or writing not found") from None
+
+    @app.put("/api/workspaces/{workspace_id}/story-hooks/{hook_id}")
+    def update_workspace_story_hook(workspace_id: str, hook_id: str, request: StoryHookUpdateRequest) -> dict:
+        try:
+            return update_story_hook(workspace_id, hook_id, request)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace, story hook, or status not found") from None
 
     @app.post("/api/workspaces/{workspace_id}/ontology-agent/chat")
     def chat_workspace_ontology_agent(workspace_id: str, request: OntologyAgentChatRequest) -> dict:

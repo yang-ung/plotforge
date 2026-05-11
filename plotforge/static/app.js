@@ -9,7 +9,7 @@ let workspaceChatHistory = [];
 let ontologyAgentHistory = [];
 
 const SUMMARY_LABELS = {
-  entity_count: '엔티티 수',
+  entity_count: '설정 수',
   relation_count: '연결 수',
   knowledge_count: '지식 수',
   event_count: '사건 수',
@@ -41,6 +41,7 @@ async function loadWorkspace(workspaceId = activeWorkspaceId) {
   renderSummary(payload.summary);
   renderGraph(payload.graph);
   renderOntologyCandidates(payload.ontology_candidates || []);
+  renderStoryHooks(payload.story_hooks || []);
   renderSceneCards(payload.scenes);
   renderIssues(payload.scene_validation_issues);
   renderWritings(payload.writings);
@@ -100,7 +101,7 @@ function renderWorkspaceList(workspaces) {
     <button class="workspace-chip" data-workspace-id="${item.id}" type="button">
       <strong>${escapeHtml(item.name)}</strong>
       <span>${escapeHtml(item.premise)}</span>
-      <small>엔티티 ${item.summary.entity_count} · 연결 ${item.summary.relation_count} · 집필 장면 ${item.summary.scene_count}</small>
+      <small>설정 ${item.summary.entity_count} · 연결 ${item.summary.relation_count} · 집필 장면 ${item.summary.scene_count}</small>
     </button>
   `).join('');
 
@@ -146,7 +147,7 @@ function renderOntologyCandidates(candidates) {
   const node = document.getElementById('ontology-candidates');
   if (!node) return;
   if (!candidates.length) {
-    node.innerHTML = '<div class="card ghost-card">아직 검토할 온톨로지 업데이트 후보가 없습니다.</div>';
+    node.innerHTML = '<div class="card ghost-card">아직 검토할 설정 업데이트 후보가 없습니다.</div>';
     return;
   }
   node.innerHTML = candidates.map(candidate => `
@@ -172,6 +173,84 @@ function candidateStatusLabel(status) {
   if (status === 'approved') return '승인됨';
   if (status === 'rejected') return '반려됨';
   return '검토 대기';
+}
+
+function renderStoryHooks(hooks) {
+  const node = document.getElementById('story-hooks');
+  if (!node) return;
+  if (!hooks.length) {
+    node.innerHTML = '<div class="card ghost-card">아직 관리 중인 떡밥이 없습니다. 원고를 쓰면서 독자에게 남긴 질문을 여기에 모아둘 수 있습니다.</div>';
+    return;
+  }
+  node.innerHTML = hooks.map(hook => `
+    <article class="story-hook-card ${escapeHtml(hook.status || 'open')}">
+      <div class="story-hook-main">
+        <div class="workflow-head">
+          <span class="status-pill">${escapeHtml(hook.status_label || '미회수')}</span>
+          <strong>${escapeHtml(hook.title || '이름 없는 떡밥')}</strong>
+        </div>
+        <p>${escapeHtml(hook.description || '')}</p>
+        <div class="hook-meta-row">
+          <span>${escapeHtml(hook.introduced_in || '-')}화에서 시작</span>
+          <span>${hook.planned_resolution_in ? `${escapeHtml(hook.planned_resolution_in)}화 전후 회수 예정` : '회수 시점 미정'}</span>
+        </div>
+        ${hook.related_entities?.length ? `<p class="muted">관련 인물/설정: ${hook.related_entities.map(escapeHtml).join(', ')}</p>` : ''}
+      </div>
+      <div class="story-hook-side">
+        <label>
+          상태
+          <select data-story-hook-status="${escapeHtml(hook.id)}">
+            ${storyHookStatusOption('open', '미회수', hook.status)}
+            ${storyHookStatusOption('active', '진행 중', hook.status)}
+            ${storyHookStatusOption('resolved', '회수 완료', hook.status)}
+            ${storyHookStatusOption('dropped', '폐기', hook.status)}
+          </select>
+        </label>
+        <label>
+          작가 메모
+          <input data-story-hook-note="${escapeHtml(hook.id)}" value="${escapeHtml(hook.note || '')}" placeholder="예: 4화 말미에서 회수" />
+        </label>
+        <button type="button" data-story-hook-save="${escapeHtml(hook.id)}">떡밥 상태 저장</button>
+      </div>
+      <div class="story-hook-actions list-block">
+        <strong>다음 작업</strong>
+        ${hook.next_actions?.length ? `<ul>${hook.next_actions.map(action => `<li>${escapeHtml(action)}</li>`).join('')}</ul>` : '<p class="muted">바로 이어서 집필해도 좋습니다.</p>'}
+      </div>
+    </article>
+  `).join('');
+  node.querySelectorAll('[data-story-hook-save]').forEach(button => {
+    button.addEventListener('click', () => saveStoryHook(button.dataset.storyHookSave));
+  });
+}
+
+function storyHookStatusOption(value, label, current) {
+  return `<option value="${value}" ${value === current ? 'selected' : ''}>${label}</option>`;
+}
+
+async function saveStoryHook(hookId) {
+  const statusNode = document.querySelector(`[data-story-hook-status="${CSS.escape(hookId)}"]`);
+  const noteNode = document.querySelector(`[data-story-hook-note="${CSS.escape(hookId)}"]`);
+  const button = document.querySelector(`[data-story-hook-save="${CSS.escape(hookId)}"]`);
+  if (!statusNode) return;
+  if (button) {
+    button.disabled = true;
+    button.textContent = '저장 중…';
+  }
+  try {
+    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/story-hooks/${encodeURIComponent(hookId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: statusNode.value, note: noteNode?.value?.trim() || '' }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    workspacePayload.story_hooks = (workspacePayload.story_hooks || []).map(hook => hook.id === hookId ? data.story_hook : hook);
+    renderStoryHooks(workspacePayload.story_hooks);
+    renderNextEpisodeLoop();
+  } catch (error) {
+    if (button) button.textContent = `저장 실패`;
+    console.error(error);
+  }
 }
 
 async function decideOntologyCandidate(candidateId, action) {
@@ -553,7 +632,7 @@ async function handleParagraphEdit(writingId, apply) {
   const instructionNode = document.getElementById(`paragraph-instruction-${writingId}`);
   const resultNode = document.getElementById(`paragraph-edit-result-${writingId}`);
   const instruction = instructionNode?.value?.trim() || '문체 유지하며 긴장감 강화';
-  if (resultNode) resultNode.innerHTML = '원고 전체와 온톨로지를 함께 분석하고 충돌을 검사 중입니다…';
+  if (resultNode) resultNode.innerHTML = '원고 전체와 현재 설정을 함께 분석하고 충돌을 검사 중입니다…';
   try {
     const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/ai-edit`, {
       method: 'POST',
@@ -581,7 +660,7 @@ async function handleParagraphEdit(writingId, apply) {
 }
 
 function renderParagraphEditResult(data, applied) {
-  const workflow = data.workflow || ['온톨로지 기반 흐름 구성', '원고 작성', '온톨로지 변화 확인'];
+  const workflow = data.workflow || ['현재 설정 기반 흐름 구성', '원고 작성', '설정 변화 확인'];
   const candidates = data.ontology_update_candidates || [];
   return `
     <div class="paragraph-diff-card">
@@ -591,7 +670,7 @@ function renderParagraphEditResult(data, applied) {
         <pre><b>수정 전</b>\n${escapeHtml(data.diff?.before || data.original_body || '')}</pre>
         <pre><b>수정 후</b>\n${escapeHtml(data.diff?.after || data.revised_body || '')}</pre>
       </div>
-      <div class="list-block"><strong>온톨로지 변화 확인</strong>${candidates.length ? `<ul>${candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추가 후보 없음</p>'}</div>
+      <div class="list-block"><strong>설정 변화 확인</strong>${candidates.length ? `<ul>${candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추가 후보 없음</p>'}</div>
       <div class="list-block"><strong>충돌 검사</strong>${data.conflict_issues?.length ? `<ul>${data.conflict_issues.map(issue => `<li>${escapeHtml(issue.label || '검사')} · ${escapeHtml(issue.detail || '')}</li>`).join('')}</ul>` : '<p class="muted">충돌 이슈 없음</p>'}</div>
     </div>
   `;
@@ -601,11 +680,11 @@ async function handleWritingOntologyExtract(writingId) {
   const instructionNode = document.getElementById(`ontology-extract-instruction-${writingId}`);
   const resultNode = document.getElementById(`ontology-extract-result-${writingId}`);
   const button = document.querySelector(`[data-ontology-extract-id="${CSS.escape(writingId)}"]`);
-  const instruction = instructionNode?.value?.trim() || '이 화 원고에서 신규/변경/충돌 온톨로지 후보를 추출';
-  if (resultNode) resultNode.innerHTML = '회차 원고와 기존 온톨로지를 비교해 후보를 추출 중입니다…';
+  const instruction = instructionNode?.value?.trim() || '이 화 원고에서 신규/변경/충돌 설정 후보를 추출';
+  if (resultNode) resultNode.innerHTML = '회차 원고와 기존 설정을 비교해 후보를 분리 중입니다…';
   if (button) {
     button.disabled = true;
-    button.textContent = '온톨로지 추출 중…';
+    button.textContent = '설정 감지 중…';
   }
   try {
     const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/ontology-extract`, {
@@ -623,11 +702,11 @@ async function handleWritingOntologyExtract(writingId) {
     }
     if (resultNode) resultNode.innerHTML = renderWritingOntologyExtractResult(data);
   } catch (error) {
-    if (resultNode) resultNode.innerHTML = `<div class="card issue">회차 온톨로지 추출 실패: ${escapeHtml(String(error))}</div>`;
+    if (resultNode) resultNode.innerHTML = `<div class="card issue">설정 변화 감지 실패: ${escapeHtml(String(error))}</div>`;
   } finally {
     if (button) {
       button.disabled = false;
-      button.textContent = '회차 온톨로지 추출';
+      button.textContent = '설정 변화 감지';
     }
   }
 }
@@ -637,7 +716,7 @@ function renderWritingOntologyExtractResult(data) {
   const conflicts = data.conflicts || [];
   return `
     <div class="paragraph-diff-card success-border">
-      <strong>회차 온톨로지 추출 결과</strong>
+      <strong>설정 변화 감지 결과</strong>
       <p>${escapeHtml(data.answer || '회차 원고 분석을 완료했습니다.')}</p>
       <div class="sequence-strip compact-sequence">${(data.workflow || []).map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
       <div class="list-block"><strong>추출된 회차 후보</strong>${candidates.length ? `<ul>${candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추출 후보 없음</p>'}</div>
@@ -649,7 +728,7 @@ function renderWritingOntologyExtractResult(data) {
 async function handleWritingConsistencyCheck(writingId) {
   const resultNode = document.getElementById(`consistency-check-result-${writingId}`);
   const button = document.querySelector(`[data-consistency-check-id="${CSS.escape(writingId)}"]`);
-  if (resultNode) resultNode.innerHTML = '장면 연결, 시간축, 온톨로지 후보 상태를 점검 중입니다…';
+  if (resultNode) resultNode.innerHTML = '장면 연결, 시간 흐름, 설정 후보 상태를 점검 중입니다…';
   if (button) {
     button.disabled = true;
     button.textContent = '점검 중…';
@@ -660,11 +739,11 @@ async function handleWritingConsistencyCheck(writingId) {
     if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
     if (resultNode) resultNode.innerHTML = renderWritingConsistencyResult(data);
   } catch (error) {
-    if (resultNode) resultNode.innerHTML = `<div class="card issue">회차 일관성 점검 실패: ${escapeHtml(String(error))}</div>`;
+    if (resultNode) resultNode.innerHTML = `<div class="card issue">모순 검사 실패: ${escapeHtml(String(error))}</div>`;
   } finally {
     if (button) {
       button.disabled = false;
-      button.textContent = '일관성 점검 실행';
+      button.textContent = '모순 검사 실행';
     }
   }
 }
@@ -677,12 +756,12 @@ function renderWritingConsistencyResult(data) {
   return `
     <div class="paragraph-diff-card ${data.verdict?.status === 'ok' ? 'success-border' : 'issue-soft'}">
       <div class="workflow-head">
-        <strong>회차 일관성 점검 결과</strong>
+        <strong>모순 검사 결과</strong>
         <span class="status-pill ${data.verdict?.status === 'ok' ? 'ok' : 'error'}">${escapeHtml(data.verdict?.label || '점검')}</span>
       </div>
       <p>${escapeHtml(data.verdict?.detail || '')}</p>
       <div class="sequence-strip compact-sequence">
-        <span>언급 엔티티 ${metrics.referenced_entities ?? 0}</span>
+        <span>언급 설정 ${metrics.referenced_entities ?? 0}</span>
         <span>관계 변화 ${metrics.relation_changes ?? 0}</span>
         <span>지식 변화 ${metrics.knowledge_changes ?? 0}</span>
         <span>대기 후보 ${metrics.pending_candidates ?? pending.length}</span>
@@ -738,7 +817,11 @@ function renderNextEpisodeLoop(result = null) {
   if (!node) return;
   const sorted = [...(workspacePayload?.writings || [])].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
   const previous = sorted[sorted.length - 1];
-  const hooks = sorted.slice(-2).flatMap(writing => (writing.ontology_changes || []).map(change => change.target_name || change.description)).filter(Boolean).slice(0, 5);
+    const hooks = (workspacePayload?.story_hooks || [])
+      .filter(hook => !['resolved', 'dropped'].includes(hook.status))
+      .slice(0, 5)
+      .map(hook => hook.title || hook.description)
+      .filter(Boolean);
   node.innerHTML = `
     <div class="next-context-card card">
       <h3>이전 화 요약</h3>
@@ -749,8 +832,8 @@ function renderNextEpisodeLoop(result = null) {
       ${hooks.length ? `<ul>${hooks.map(hook => `<li>${escapeHtml(hook)}</li>`).join('')}</ul>` : '<p class="muted">등록된 떡밥이 없습니다.</p>'}
     </div>
     <div class="next-context-card card">
-      <h3>현재 온톨로지 상태</h3>
-      <p>엔티티 ${workspacePayload?.summary?.entity_count || 0}개 · 관계 ${workspacePayload?.summary?.relation_count || 0}개 · 지식 ${workspacePayload?.summary?.knowledge_count || 0}개</p>
+      <h3>현재 설정 상태</h3>
+      <p>설정 ${workspacePayload?.summary?.entity_count || 0}개 · 관계 ${workspacePayload?.summary?.relation_count || 0}개 · 지식 ${workspacePayload?.summary?.knowledge_count || 0}개</p>
     </div>
     ${result ? renderNextEpisodeResult(result) : ''}
   `;
@@ -765,7 +848,7 @@ function renderNextEpisodeResult(result) {
       <p class="muted">${escapeHtml(context.previous_episode || '-')}화 이후 · ${escapeHtml(context.tone || '')}</p>
       <h4>${escapeHtml(writing.title || '')}</h4>
       <pre>${escapeHtml(writing.body || '')}</pre>
-      <div class="list-block"><strong>온톨로지 초점</strong>${context.ontology_focus?.length ? `<ul>${context.ontology_focus.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : '<p class="muted">초점 없음</p>'}</div>
+      <div class="list-block"><strong>설정 초점</strong>${context.ontology_focus?.length ? `<ul>${context.ontology_focus.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : '<p class="muted">초점 없음</p>'}</div>
     </div>
   `;
 }
@@ -780,7 +863,7 @@ async function handleNextEpisode(event) {
   };
   button.disabled = true;
   button.textContent = '초안 생성 중…';
-  resultNode.insertAdjacentHTML('afterbegin', '<div class="card">이전 화와 온톨로지를 묶어 다음 화를 작성 중입니다…</div>');
+  resultNode.insertAdjacentHTML('afterbegin', '<div class="card">이전 화와 현재 설정을 묶어 다음 화를 작성 중입니다…</div>');
   try {
     const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/next-episode`, {
       method: 'POST',
@@ -821,7 +904,7 @@ function renderEpisodeCard(writing) {
           <p class="muted">최신 저장본 · 버전 ${writing.revision || 1}</p>
         </div>
         <div class="episode-metrics">
-          <span>엔티티 ${writing.impact?.referenced_entities?.length || 0}</span>
+          <span>설정 ${writing.impact?.referenced_entities?.length || 0}</span>
           <span>관계 ${writing.impact?.relation_changes?.length || 0}</span>
           <span>지식 ${writing.impact?.knowledge_changes?.length || 0}</span>
         </div>
@@ -848,7 +931,7 @@ function renderEpisodeCard(writing) {
             <div class="section-head compact-section-head">
               <div>
                 <h4>AI 수정</h4>
-                <p class="muted">원고 전체와 현재 온톨로지를 함께 전달해 흐름 구성, 원고 작성, 온톨로지 변화 확인을 나누어 검토합니다.</p>
+                <p class="muted">원고 전체와 현재 설정을 함께 전달해 흐름 구성, 원고 작성, 설정 변화 확인을 나누어 검토합니다.</p>
               </div>
             </div>
             <label>
@@ -856,52 +939,52 @@ function renderEpisodeCard(writing) {
               <textarea id="paragraph-instruction-${escapeHtml(writing.id)}" rows="4" placeholder="예: 시온의 동요를 더 선명하게 하고, 새 설정 변화가 있으면 후보로 분리"></textarea>
             </label>
             <div class="sequence-strip compact-sequence">
-              <span>온톨로지 기반 흐름 구성</span>
+              <span>현재 설정 기반 흐름 구성</span>
               <span>원고 작성</span>
-              <span>온톨로지 변화 확인</span>
+              <span>설정 변화 확인</span>
             </div>
             <div class="writing-actions">
               <button type="button" data-paragraph-edit-id="${escapeHtml(writing.id)}">AI 수정 미리보기</button>
               <button type="button" class="secondary-button" data-paragraph-apply-id="${escapeHtml(writing.id)}">적용</button>
               <button type="button" class="secondary-button" data-paragraph-cancel-id="${escapeHtml(writing.id)}">취소</button>
             </div>
-            <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">수정 지시를 입력하면 원고 전체와 온톨로지를 기준으로 변경안을 만듭니다.</div>
+            <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">수정 지시를 입력하면 원고 전체와 현재 설정을 기준으로 변경안을 만듭니다.</div>
           </div>
           <div class="paragraph-editor-card">
             <div class="section-head compact-section-head">
               <div>
-                <h4>회차 일관성 점검</h4>
-                <p class="muted">장면 연결·시간축·후보 처리 상태를 점검하고 다음 집필/온톨로지 작업을 제안합니다.</p>
+                <h4>모순 검사</h4>
+                <p class="muted">장면 연결·시간 흐름·설정 후보 처리 상태를 점검하고 다음 집필 작업을 제안합니다.</p>
               </div>
             </div>
             <div class="writing-actions">
-              <button type="button" data-consistency-check-id="${escapeHtml(writing.id)}">일관성 점검 실행</button>
+              <button type="button" data-consistency-check-id="${escapeHtml(writing.id)}">모순 검사 실행</button>
             </div>
-            <div id="consistency-check-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 저장/추출 전후에 누르면 현재 화의 구조 안정성을 빠르게 확인합니다.</div>
+            <div id="consistency-check-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 저장/설정 감지 전후에 누르면 현재 화의 흐름과 설정 충돌을 빠르게 확인합니다.</div>
           </div>
           <div class="paragraph-editor-card">
             <div class="section-head compact-section-head">
               <div>
-                <h4>회차 온톨로지 추출</h4>
-                <p class="muted">이 화 원고에서 온톨로지 후보를 추출하고, 기존 온톨로지와 충돌/확인 필요 항목을 분리합니다.</p>
+                <h4>설정 변화 감지</h4>
+                <p class="muted">이 화 원고에서 새로 생긴 인물·관계·비밀·상태 변화를 찾아, 작가가 승인할 후보만 분리합니다.</p>
               </div>
             </div>
             <label>
-              추출 지시
+              감지 지시
               <textarea id="ontology-extract-instruction-${escapeHtml(writing.id)}" rows="3" placeholder="예: 신규 인물·관계·지식·상태 변화와 모순만 후보로 분리"></textarea>
             </label>
             <div class="sequence-strip compact-sequence">
               <span>회차 원고 읽기</span>
-              <span>기존 온톨로지와 비교</span>
-              <span>응답 JSON에서 후보 추출</span>
+              <span>기존 설정과 비교</span>
+              <span>승인할 후보만 분리</span>
             </div>
             <div class="writing-actions">
-              <button type="button" data-ontology-extract-id="${escapeHtml(writing.id)}">회차 온톨로지 추출</button>
+              <button type="button" data-ontology-extract-id="${escapeHtml(writing.id)}">설정 변화 감지</button>
             </div>
-            <div id="ontology-extract-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 입력/수정 후 누르면 승인 가능한 온톨로지 업데이트 후보로 분리합니다.</div>
+            <div id="ontology-extract-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 입력/수정 후 누르면 승인 가능한 설정 업데이트 후보로 분리합니다.</div>
           </div>
           <details class="manuscript-preview">
-            <summary>온톨로지 하이라이트 미리보기</summary>
+            <summary>설정 하이라이트 미리보기</summary>
             <div class="prose-block manuscript">${highlightOntologyText(writing.body, writing.impact)}</div>
           </details>
           <details class="version-history" ${versions.length ? '' : 'open'}>
@@ -910,7 +993,7 @@ function renderEpisodeCard(writing) {
           </details>
         </div>
         <aside class="episode-ontology">
-          <strong>이 화의 온톨로지 변화</strong>
+          <strong>이 화의 설정 변화</strong>
           ${changes.length ? `<div class="change-list">${changes.map(renderOntologyChange).join('')}</div>` : '<p class="muted">명시 변화 없음</p>'}
           ${renderImpact(writing.impact)}
         </aside>
@@ -965,7 +1048,7 @@ function renderImpact(impact) {
       <strong>변화 분석</strong>
       <p class="muted">${escapeHtml(impact.summary)}</p>
       <div class="impact-grid">
-        <div>${renderImpactList('언급 엔티티', impact.referenced_entities, item => `${item.type_label} · ${item.name}`)}</div>
+        <div>${renderImpactList('언급 설정', impact.referenced_entities, item => `${item.type_label} · ${item.name}`)}</div>
         <div>${renderImpactList('관계 변화', impact.relation_changes, item => `${item.subject_name} → ${item.predicate} → ${item.object_name} (${item.change_type})`)}</div>
         <div>${renderImpactList('지식 변화', impact.knowledge_changes, item => `${item.knower_name}: ${item.fact} (${item.change_type})`)}</div>
       </div>
@@ -1169,20 +1252,20 @@ function renderMarketWorkflowResult(payload) {
         <div class="workflow-head"><span class="badge">집필 전략</span><strong>화 목표와 후킹</strong></div>
         <p>${escapeHtml(payload.writing_strategy.episode_goal)}</p>
         <p class="muted">후킹: ${escapeHtml(payload.writing_strategy.hook)}</p>
-        <div class="list-block"><strong>온톨로지 초점</strong><ul>${payload.writing_strategy.ontology_focus.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>설정 초점</strong><ul>${payload.writing_strategy.ontology_focus.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
         <div class="list-block"><strong>비트</strong><ul>${payload.writing_strategy.beats.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
       </div>
       <div class="card workflow-card">
-        <div class="workflow-head"><span class="badge">온톨로지 기반 집필</span><strong>원고 초안</strong></div>
+        <div class="workflow-head"><span class="badge">설정 기반 집필</span><strong>원고 초안</strong></div>
         <h3>${escapeHtml(payload.draft.title)}</h3>
         <p class="muted">${escapeHtml(payload.draft.summary)}</p>
         <div class="prose-block">${formatMultiline(payload.draft.draft)}</div>
         <div class="list-block"><strong>연속성 메모</strong><ul>${payload.draft.continuity_notes.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
       </div>
       <div class="card workflow-card issue-soft">
-        <div class="workflow-head"><span class="badge">편집자</span><strong>퇴고와 온톨로지 업데이트</strong></div>
+        <div class="workflow-head"><span class="badge">편집자</span><strong>퇴고와 설정 업데이트</strong></div>
         <p>${escapeHtml(payload.editorial_update.revision_direction)}</p>
-        <div class="list-block"><strong>온톨로지 업데이트 후보</strong><ul>${payload.editorial_update.ontology_changes.map(v => `<li>${escapeHtml(v.kind)} · ${escapeHtml(v.target)} — ${escapeHtml(v.detail)}</li>`).join('')}</ul></div>
+        <div class="list-block"><strong>설정 업데이트 후보</strong><ul>${payload.editorial_update.ontology_changes.map(v => `<li>${escapeHtml(v.kind)} · ${escapeHtml(v.target)} — ${escapeHtml(v.detail)}</li>`).join('')}</ul></div>
         <div class="list-block"><strong>라인 수정</strong><ul>${payload.editorial_update.line_edits.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
         <div class="list-block"><strong>검증 이슈</strong>${renderValidationIssuesList(payload.editorial_update.validation_issues)}</div>
       </div>
@@ -1228,7 +1311,7 @@ function renderWorkspaceDesignResult(payload) {
         <div class="market-result-card"><strong>인물</strong><ul>${blueprint.characters.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
         <div class="market-result-card"><strong>세력</strong><ul>${blueprint.factions.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
         <div class="market-result-card"><strong>장소</strong><ul>${blueprint.places.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
-        <div class="market-result-card"><strong>초기 온톨로지</strong><ul>${[...(blueprint.core_relations || []), ...(blueprint.initial_knowledge || [])].map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
+        <div class="market-result-card"><strong>초기 설정집</strong><ul>${[...(blueprint.core_relations || []), ...(blueprint.initial_knowledge || [])].map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
       </div>
       <div class="list-block"><strong>오프닝 후킹</strong><ul>${[...(blueprint.opening_scenes || []), ...(blueprint.plot_hooks || [])].map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
       <button id="workspace-apply-button" type="button" class="primary-button">설계안 적용</button>
@@ -1335,11 +1418,11 @@ function renderOntologyAgentResult(payload, userPrompt) {
     { role: 'user', content: userPrompt },
     { role: 'assistant', content: payload.answer },
   ];
-  document.getElementById('ontology-agent-meta').textContent = `전체 온톨로지 전달 · 후보 ${payload.extracted_candidates?.length || 0}개 추출`;
+  document.getElementById('ontology-agent-meta').textContent = `전체 설정 전달 · 후보 ${payload.extracted_candidates?.length || 0}개 분리`;
   resultNode.insertAdjacentHTML('afterbegin', `
     <div class="chat-message user-message"><strong>사용자</strong><p>${escapeHtml(userPrompt)}</p></div>
     <div class="chat-message assistant-message">
-      <strong>온톨로지 Agent</strong>
+      <strong>설정 Agent</strong>
       <p>${escapeHtml(payload.answer)}</p>
       <div class="sequence-strip compact-sequence">${(payload.workflow || []).map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
       <div class="list-block"><strong>추출된 업데이트 후보</strong>${payload.extracted_candidates?.length ? `<ul>${payload.extracted_candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추출 후보 없음</p>'}</div>
@@ -1366,8 +1449,8 @@ async function handleOntologyAgentChat(event) {
     conversation_history: ontologyAgentHistory.slice(-8),
   };
   button.disabled = true;
-  button.textContent = '온톨로지 분석 중…';
-  document.getElementById('ontology-agent-meta').textContent = '전체 온톨로지를 전달하고 후보를 추출 중입니다…';
+  button.textContent = '설정 분석 중…';
+  document.getElementById('ontology-agent-meta').textContent = '전체 설정을 전달하고 후보를 분리 중입니다…';
   try {
     const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/ontology-agent/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json();
@@ -1375,10 +1458,10 @@ async function handleOntologyAgentChat(event) {
     renderOntologyAgentResult(data, prompt);
     promptNode.value = '';
   } catch (error) {
-    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">온톨로지 Agent 실패: ${escapeHtml(String(error))}</div>`);
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">설정 Agent 실패: ${escapeHtml(String(error))}</div>`);
   } finally {
     button.disabled = false;
-    button.textContent = '온톨로지 Agent와 대화';
+    button.textContent = '설정 Agent와 대화';
   }
 }
 
@@ -1393,7 +1476,7 @@ async function handleWorkspaceDesign(event) {
   button.disabled = true;
   button.textContent = '세계관 설계 중…';
   document.getElementById('workspace-design-meta').textContent = '';
-  resultNode.innerHTML = '<div class="card">AI가 장르 약속, 세계 규칙, 인물·세력·장소, 초기 온톨로지를 나누어 설계 중입니다…</div>';
+  resultNode.innerHTML = '<div class="card">AI가 장르 약속, 세계 규칙, 인물·세력·장소, 초기 설정집을 나누어 설계 중입니다…</div>';
   try {
     const response = await fetch('/api/ai/workspaces/design', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json();

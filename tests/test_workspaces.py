@@ -362,7 +362,7 @@ def test_writing_consistency_check_reports_scene_timeline_and_pending_ontology()
     assert payload["metrics"]["pending_candidates"] >= 2
     assert {item["type"] for item in payload["checks"]} >= {"scene_link", "pending_ontology", "ontology_impact"}
     assert any(item["status"] == "warn" and item["type"] == "scene_link" for item in payload["checks"])
-    assert any("회차 온톨로지 추출" in action for action in payload["next_actions"])
+    assert any("설정 변화 감지" in action for action in payload["next_actions"])
     assert all("graph_diff" not in candidate for candidate in payload["pending_candidates"])
 
 
@@ -380,6 +380,76 @@ def test_ontology_candidate_action_requires_known_candidate() -> None:
     missing_candidate = client.post("/api/workspaces/royal-mystery/ontology-candidates/missing/approve")
     assert missing_workspace.status_code == 404
     assert missing_candidate.status_code == 404
+
+
+def test_workspace_exposes_writer_facing_story_hooks_and_next_actions() -> None:
+    client = TestClient(create_app())
+
+    payload = client.get("/api/workspaces/royal-mystery").json()
+
+    assert "story_hooks" in payload
+    hooks = payload["story_hooks"]
+    assert hooks
+    assert {hook["status_label"] for hook in hooks} >= {"미회수", "진행 중"}
+    assert any(hook["title"] == "익명 편지의 발신자" for hook in hooks)
+    assert all("온톨로지" not in action for hook in hooks for action in hook["next_actions"])
+    first = next(hook for hook in hooks if hook["id"] == "hook_royal_letter_sender")
+    assert first["introduced_in"] == 1
+    assert first["related_writings"]
+    assert first["related_entities"]
+
+
+def test_story_hook_status_update_persists_and_requires_known_hook(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
+    workspace_store._CUSTOM_WORKSPACES.clear()
+    workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
+    workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
+    workspace_store._CUSTOM_STORY_HOOK_OVERRIDES.clear()
+    workspace_store._LOADED_CUSTOM_PATH = None
+    client = TestClient(create_app())
+
+    response = client.put(
+        "/api/workspaces/royal-mystery/story-hooks/hook_royal_letter_sender",
+        json={"status": "resolved", "note": "3화에서 발신자 단서를 회수"},
+    )
+
+    assert response.status_code == 200
+    hook = response.json()["story_hook"]
+    assert hook["status"] == "resolved"
+    assert hook["status_label"] == "회수 완료"
+    assert hook["note"] == "3화에서 발신자 단서를 회수"
+
+    workspace_store._CUSTOM_WORKSPACES.clear()
+    workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
+    workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
+    workspace_store._CUSTOM_STORY_HOOK_OVERRIDES.clear()
+    workspace_store._LOADED_CUSTOM_PATH = None
+    fresh = TestClient(create_app()).get("/api/workspaces/royal-mystery").json()
+    assert next(item for item in fresh["story_hooks"] if item["id"] == "hook_royal_letter_sender")["status_label"] == "회수 완료"
+
+    missing = client.put("/api/workspaces/royal-mystery/story-hooks/missing", json={"status": "open"})
+    bad_status = client.put("/api/workspaces/royal-mystery/story-hooks/hook_royal_letter_sender", json={"status": "invalid"})
+    assert missing.status_code == 404
+    assert bad_status.status_code == 404
+
+
+def test_public_ui_uses_writer_terms_for_writing_board_and_hooks() -> None:
+    client = TestClient(create_app())
+    combined = client.get("/").text + client.get("/static/app.js").text
+
+    assert "집필 작업실" in combined
+    assert "떡밥 보드" in combined
+    assert "미해결 떡밥" in combined
+    assert "설정 변화 감지" in combined
+    assert "모순 검사" in combined
+    assert "설정 업데이트 후보" in combined
+    assert "/story-hooks/" in combined
+    for technical_label in ["회차 온톨로지 추출", "회차 일관성 점검", "온톨로지 업데이트 후보", "언급 엔티티"]:
+        assert technical_label not in combined
 
 
 def test_next_episode_loop_creates_draft_from_previous_context_and_persists(tmp_path, monkeypatch) -> None:
@@ -475,9 +545,9 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     styles = client.get("/static/styles.css").text
     combined = html + "\n" + script
 
-    assert "소설 온톨로지 작업실" in combined
+    assert "장편 집필·설정 관리 작업실" in combined
     assert "워크스페이스" in combined
-    assert "엔티티" in combined
+    assert "인물" in combined
     assert "집필물" in combined
     assert "화별 원고" in combined
     assert "연재 단위는 1화·2화처럼 ‘화’로 표시" in combined
@@ -498,8 +568,8 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "AI 피드백/Q&A" in combined
     assert "이전 생성 결과와 현재 워크스페이스를 기반으로 질문하거나 내용 추가를 요청합니다." in combined
     assert "설계안 적용" in combined
-    assert "장르/독자 약속 → 세계 규칙 → 인물·세력·장소 → 초기 온톨로지 → 오프닝 후킹" in combined
-    assert "시장 조사 → 집필 전략 → 온톨로지 기반 집필 → 편집/업데이트" in combined
+    assert "장르/독자 약속 → 세계 규칙 → 인물·세력·장소 → 초기 설정집 → 오프닝 후킹" in combined
+    assert "시장 조사 → 집필 전략 → 설정 기반 집필 → 편집/업데이트" in combined
     assert 'id="entities"' not in html
     assert 'id="relations"' not in html
     assert 'id="knowledge"' not in html
@@ -512,28 +582,28 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "원고 저장" in combined
     assert "버전 기록" in combined
     assert "최신 저장본" in combined
-    assert "온톨로지 업데이트 후보" in combined
+    assert "설정 업데이트 후보" in combined
     assert "승인" in combined
     assert "반려" in combined
     assert "그래프 diff" not in combined
     assert "다음 화 작성" in combined
     assert "이전 화 요약" in combined
     assert "미해결 떡밥" in combined
-    assert "현재 온톨로지 상태" in combined
+    assert "현재 설정 상태" in combined
     assert "이번 화 목표" in combined
     assert "다음 화 초안 생성" in combined
-    assert "온톨로지 추가 AI Agent" in combined
-    assert "전체 온톨로지와 대화 기록을 함께 전달" in combined
+    assert "설정 추가 AI Agent" in combined
+    assert "전체 설정과 대화 기록을 함께 전달" in combined
     assert "AI 수정" in combined
     assert "선택 문단 AI 수정" not in combined
     assert "문단 번호" not in combined
-    assert "회차 온톨로지 추출" in combined
-    assert "이 화 원고에서 온톨로지 후보를 추출" in combined
+    assert "설정 변화 감지" in combined
+    assert "작가가 승인할 후보만 분리" in combined
     assert "추출된 회차 후보" in combined
     assert "충돌/확인 필요" in combined
-    assert "회차 일관성 점검" in combined
-    assert "장면 연결·시간축·후보 처리 상태를 점검" in combined
-    assert "일관성 점검 실행" in combined
+    assert "모순 검사" in combined
+    assert "장면 연결·시간 흐름·설정 후보 처리 상태를 점검" in combined
+    assert "모순 검사 실행" in combined
     assert "renderWritingConsistencyResult" in script
     assert "handleWritingConsistencyCheck" in script
     assert "/consistency-check" in script

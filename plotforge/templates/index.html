@@ -4,12 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{ project_name }} · {{ page_title }}</title>
-    <link rel="stylesheet" href="/static/styles.css?v=365ec22-ide" />
+    <link rel="stylesheet" href="/static/styles.css?v=writer-focus-resize" />
   </head>
   <body>
     <div class="plotforge-ide-shell">
       <header class="ide-topbar">
-        <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
         <div>
           <p class="eyebrow">장편 작가를 위한 집필 IDE</p>
           <h1>{{ project_name }}</h1>
@@ -18,16 +17,22 @@
       </header>
 
       <aside class="ide-activity-bar" aria-label="작가 도구 바">
-        <a class="activity-icon active" href="#writings-section" title="원고">✍</a>
-        <a class="activity-icon" href="#ontology-candidates-section" title="설정">◎</a>
-        <a class="activity-icon" href="#story-hooks-section" title="떡밥">※</a>
-        <a class="activity-icon" href="#graph-section" title="관계도">⌁</a>
-        <a class="activity-icon" href="#next-episode-section" title="다음 작업">⚡</a>
+        <button class="activity-icon active" data-activity-target="writing" data-scroll-target="writings-section" type="button" title="원고">✍</button>
+        <button class="activity-icon" data-activity-target="ontology" data-scroll-target="ontology-candidates-section" type="button" title="설정">◎</button>
+        <button class="activity-icon" data-activity-target="writing" data-scroll-target="story-hooks-section" type="button" title="떡밥">※</button>
+        <button class="activity-icon" data-activity-target="ontology" data-scroll-target="graph-section" type="button" title="관계도">⌁</button>
+        <button class="activity-icon" data-activity-target="writing" data-scroll-target="next-episode-section" type="button" title="다음 작업">⚡</button>
+        <button class="activity-icon" data-activity-target="analysis" data-scroll-target="analysis-section" type="button" title="변화 분석">↯</button>
       </aside>
 
       <aside class="ide-explorer">
+        <div class="panel-resize-handle explorer-resize-handle" data-resize-handle="explorer" aria-label="원고 탐색기 너비 조절"></div>
         <div class="explorer-title">원고 탐색기</div>
-        <p class="muted explorer-copy">작품, 화별 원고, 설정, 떡밥을 VS Code처럼 왼쪽에서 빠르게 전환합니다.</p>
+        <p class="muted explorer-copy">왼쪽에서는 작품의 화별 원고를 1화부터 순서대로 확인하고, 가운데 넓은 공간에서 바로 씁니다.</p>
+        <div class="explorer-section-title">화별 원고 목록</div>
+        <div id="explorer-writing-list" class="explorer-writing-list">
+          <div class="muted explorer-empty">원고 목록을 불러오는 중…</div>
+        </div>
         <nav class="mobile-quick-nav" aria-label="모바일 빠른 이동">
           <a href="#workspace-section">작품</a>
           <a href="#market-workflow-section">시장조사</a>
@@ -371,6 +376,7 @@
       </section>
 
       <aside class="ide-assistant-rail" aria-label="작가 보조 패널">
+        <div class="panel-resize-handle assistant-resize-handle" data-resize-handle="assistant" aria-label="작가 보조 패널 너비 조절"></div>
         <div class="assistant-head">
           <span>작가 보조 패널</span>
           <strong>Focus</strong>
@@ -396,6 +402,6 @@
       </footer>
     </div>
 
-    <script src="/static/app.js?v=18e6c09-ide" defer></script>
+    <script src="/static/app.js?v=writer-focus-resize" defer></script>
   </body>
 </html>

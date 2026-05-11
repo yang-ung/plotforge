@@ -686,15 +686,40 @@ def test_writer_ide_shell_frames_the_app_like_a_focused_writing_editor() -> None
     assert 'class="ide-assistant-rail"' in html
     assert 'class="ide-status-bar"' in html
     assert "원고 탐색기" in combined
+    assert "화별 원고 목록" in combined
+    assert 'id="explorer-writing-list"' in html
+    assert 'data-resize-handle="explorer"' in html
+    assert 'data-resize-handle="assistant"' in html
     assert "작가 보조 패널" in combined
     assert "오늘의 작업 큐" in combined
     assert "Codex 연결 상태" in combined
     assert "집필에 집중" in combined
     assert "main-tab-nav" in combined
-    assert "grid-template-columns: 56px minmax(240px, 300px) minmax(0, 1fr) minmax(300px, 360px)" in styles
+    assert "--explorer-width" in styles
+    assert "--assistant-width" in styles
+    assert "minmax(0, 1fr)" in styles
     assert "height: calc(100vh - 28px)" in styles
     assert "position: sticky" in styles
     assert "window.activePlotForgeTab || 'writing'" in script
+    assert "window-dots" not in combined
+
+
+def test_writer_ide_activity_bar_and_episode_list_are_real_navigation() -> None:
+    client = TestClient(create_app())
+
+    html = client.get("/").text
+    script = client.get("/static/app.js").text
+    combined = html + "\n" + script
+
+    assert 'data-activity-target="writing"' in html
+    assert 'data-activity-target="ontology"' in html
+    assert 'data-activity-target="analysis"' in html
+    assert "initializeActivityBar" in script
+    assert "renderExplorerWritingList" in script
+    assert "data-explorer-writing-id" in script
+    assert "selectedWritingId = button.dataset.explorerWritingId" in script
+    assert "activateMainTab(button.dataset.activityTarget" in script
+    assert "의미없는 장식" not in combined
 
 
 def test_main_dashboard_uses_tabs_to_hide_inactive_sections() -> None:

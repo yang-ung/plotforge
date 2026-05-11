@@ -44,6 +44,7 @@ async function loadWorkspace(workspaceId = activeWorkspaceId) {
   renderStoryHooks(payload.story_hooks || []);
   renderSceneCards(payload.scenes);
   renderIssues(payload.scene_validation_issues);
+  renderExplorerWritingList(payload.writings || []);
   renderWritings(payload.writings);
   renderNextEpisodeLoop();
   initializeSceneDefaults(payload);
@@ -94,6 +95,78 @@ function initializeMainTabs() {
     });
   });
   activateMainTab(window.activePlotForgeTab || 'writing');
+}
+
+function initializeActivityBar() {
+  document.querySelectorAll('[data-activity-target]').forEach(button => {
+    button.addEventListener('click', () => {
+      activateMainTab(button.dataset.activityTarget);
+      document.querySelectorAll('[data-activity-target]').forEach(item => item.classList.toggle('active', item === button));
+      const target = document.getElementById(button.dataset.scrollTarget);
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+}
+
+function initializePanelResizers() {
+  const shell = document.querySelector('.plotforge-ide-shell');
+  if (!shell) return;
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  document.querySelectorAll('[data-resize-handle]').forEach(handle => {
+    handle.addEventListener('pointerdown', event => {
+      event.preventDefault();
+      const kind = handle.dataset.resizeHandle;
+      const startX = event.clientX;
+      const styles = getComputedStyle(shell);
+      const startExplorer = parseFloat(styles.getPropertyValue('--explorer-width')) || 300;
+      const startAssistant = parseFloat(styles.getPropertyValue('--assistant-width')) || 340;
+      handle.setPointerCapture?.(event.pointerId);
+      document.body.classList.add('is-resizing-panel');
+      const onMove = moveEvent => {
+        const delta = moveEvent.clientX - startX;
+        if (kind === 'explorer') {
+          shell.style.setProperty('--explorer-width', `${clamp(startExplorer + delta, 220, 460)}px`);
+        } else if (kind === 'assistant') {
+          shell.style.setProperty('--assistant-width', `${clamp(startAssistant - delta, 260, 520)}px`);
+        }
+      };
+      const onUp = () => {
+        document.body.classList.remove('is-resizing-panel');
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp, { once: true });
+    });
+  });
+}
+
+function renderExplorerWritingList(writings) {
+  const node = document.getElementById('explorer-writing-list');
+  if (!node) return;
+  const sorted = [...(writings || [])].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
+  if (!sorted.length) {
+    node.innerHTML = '<div class="muted explorer-empty">아직 쓴 화가 없습니다.</div>';
+    return;
+  }
+  node.innerHTML = sorted.map(writing => `
+    <button class="explorer-writing-item ${writing.id === selectedWritingId ? 'active' : ''}" type="button" data-explorer-writing-id="${escapeHtml(writing.id)}">
+      <span class="episode-number">${writing.episode ?? writing.chapter ?? '-'}화</span>
+      <strong>${escapeHtml((writing.title || '').replace(/^\d+화 · /, ''))}</strong>
+      <small>${escapeHtml(writing.summary || '원고 열기')}</small>
+    </button>
+  `).join('');
+  node.querySelectorAll('[data-explorer-writing-id]').forEach(button => {
+    button.addEventListener('click', () => {
+      selectedWritingId = button.dataset.explorerWritingId;
+      const writing = sorted.find(item => item.id === selectedWritingId);
+      syncGraphToWriting(writing);
+      activateMainTab('writing');
+      renderExplorerWritingList(sorted);
+      renderWritings(sorted);
+      document.getElementById('writings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
 }
 
 function renderWorkspaceList(workspaces) {
@@ -595,6 +668,7 @@ function renderWritings(writings) {
       syncGraphToWriting(writing);
       const marketEpisodeSelect = document.getElementById('market-episode-id');
       if (marketEpisodeSelect) marketEpisodeSelect.value = selectedWritingId;
+      renderExplorerWritingList(sorted);
       renderWritings(sorted);
       renderGraph(workspacePayload.graph);
     });
@@ -1601,6 +1675,8 @@ async function handleAnalysis(event) {
 
 async function boot() {
   initializeMainTabs();
+  initializeActivityBar();
+  initializePanelResizers();
   initializeWorkspaceCreateToggle();
   await loadWorkspaceIndex();
   await Promise.all([loadWorkspace(activeWorkspaceId), loadCodexStatus()]);

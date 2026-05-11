@@ -29,7 +29,7 @@ class CreateWorkspaceRequest(BaseModel):
     name: str = Field(min_length=1)
     premise: str = Field(min_length=1)
     genre: str = Field(default="장르 미정")
-    focus: str = Field(default="온톨로지 기반 집필")
+    focus: str = Field(default="설정 기반 집필")
     characters: list[str] = Field(default_factory=list)
     factions: list[str] = Field(default_factory=list)
     places: list[str] = Field(default_factory=list)
@@ -158,7 +158,7 @@ def build_workspace_registry() -> dict[str, WorkspaceBundle]:
                     "chapter": 4,
                     "body": "아린은 왕궁의 연회장에서 왕이 독살되었다는 익명 편지를 받았다. 북부파 소속인 아린은 침묵했고, 시온은 아린에게 왕궁 밖으로 나가지 말라고 경고했다.",
                     "ontology_changes": [
-                        {"change_type": "추가", "target_type": "지식", "target_name": "익명 편지의 발신자", "description": "왕의 독살을 알린 편지의 출처가 아직 온톨로지에 확정되지 않았다."},
+                        {"change_type": "추가", "target_type": "지식", "target_name": "익명 편지의 발신자", "description": "왕의 독살을 알린 편지의 출처가 아직 설정집에 확정되지 않았다."},
                         {"change_type": "추가", "target_type": "상태", "target_name": "아린의 공개 입장: 침묵", "description": "북부파 소속인 아린이 공개적으로는 독살 의혹을 숨긴 상태다."},
                     ],
                 },
@@ -377,7 +377,7 @@ def edit_writing_with_ai(workspace_id: str, writing_id: str, request: WritingAiE
         "conflict_issues": conflict_issues,
         "ontology_update_candidates": candidates,
         "agent_context": context,
-        "workflow": ["온톨로지 기반 흐름 구성", "원고 작성", "온톨로지 변화 확인"],
+        "workflow": ["현재 설정 기반 흐름 구성", "원고 작성", "설정 변화 확인"],
     }
     if request.apply:
         applied = update_writing(
@@ -412,7 +412,7 @@ def chat_about_ontology(workspace_id: str, request: OntologyAgentChatRequest, *,
     else:
         agent_payload = {
             "model": request.model or "local-fallback",
-            "answer": "온톨로지 Agent 서비스가 연결되지 않아 후보를 생성하지 않았습니다.",
+            "answer": "설정 Agent 서비스가 연결되지 않아 후보를 생성하지 않았습니다.",
             "raw_text": "",
             "ontology_candidates": [],
         }
@@ -434,7 +434,7 @@ def chat_about_ontology(workspace_id: str, request: OntologyAgentChatRequest, *,
         "context": context,
         "writings_context_delivered": bool(context.get("writings")),
         "extracted_candidates": candidates,
-        "workflow": ["전체 온톨로지 확인", "Agent 응답 생성", "응답 JSON에서 온톨로지 요소 추출", "승인 후 그래프 반영"],
+        "workflow": ["전체 설정 확인", "Agent 응답 생성", "응답 JSON에서 설정 요소 분리", "승인 후 관계도 반영"],
     }
 
 
@@ -468,7 +468,7 @@ def extract_ontology_from_writing(
     else:
         agent_payload = {
             "model": request.model or "local-fallback",
-            "answer": "온톨로지 추출 Agent 서비스가 연결되지 않아 후보를 생성하지 않았습니다.",
+            "answer": "설정 감지 Agent 서비스가 연결되지 않아 후보를 생성하지 않았습니다.",
             "raw_text": "",
             "ontology_candidates": [],
             "conflicts": [],
@@ -492,7 +492,7 @@ def extract_ontology_from_writing(
         "context": context,
         "extracted_candidates": candidates,
         "conflicts": agent_payload.get("conflicts") or [],
-        "workflow": ["회차 원고 읽기", "기존 온톨로지와 비교", "응답 JSON에서 후보 추출", "승인 후 그래프 반영"],
+        "workflow": ["회차 원고 읽기", "기존 설정과 비교", "응답 JSON에서 후보 분리", "승인 후 관계도 반영"],
     }
 
 
@@ -520,7 +520,7 @@ def check_writing_consistency(workspace_id: str, writing_id: str) -> dict[str, A
                 "type": "scene_link",
                 "status": "warn",
                 "label": "장면 연결 확인 필요",
-                "detail": f"원고가 연결한 장면 ID({scene_id or '없음'})가 현재 온톨로지 장면 목록에 없습니다.",
+                "detail": f"원고가 연결한 장면 ID({scene_id or '없음'})가 현재 설정 장면 목록에 없습니다.",
             }
         )
     elif scene.chapter != chapter:
@@ -562,7 +562,7 @@ def check_writing_consistency(workspace_id: str, writing_id: str) -> dict[str, A
         {
             "type": "pending_ontology",
             "status": "warn" if pending_candidates else "ok",
-            "label": "온톨로지 후보 처리 상태",
+            "label": "설정 후보 처리 상태",
             "detail": f"이 화와 연결된 검토 대기 후보 {len(pending_candidates)}개가 있습니다." if pending_candidates else "이 화와 연결된 검토 대기 후보가 없습니다.",
         }
     )
@@ -571,22 +571,22 @@ def check_writing_consistency(workspace_id: str, writing_id: str) -> dict[str, A
         {
             "type": "ontology_impact",
             "status": "ok" if impact["referenced_entities"] else "warn",
-            "label": "원고-온톨로지 연결 밀도",
+            "label": "원고-설정 연결 밀도",
             "detail": f"언급 설정 {len(impact['referenced_entities'])}개 · 관계 변화 {len(impact['relation_changes'])}개 · 지식 변화 {len(impact['knowledge_changes'])}개를 감지했습니다.",
         }
     )
 
     warn_count = sum(1 for item in checks if item["status"] == "warn")
     if warn_count >= 2:
-        verdict = {"status": "warn", "label": "점검 필요", "detail": f"경고 {warn_count}개를 먼저 처리하면 원고와 온톨로지 흐름이 안정됩니다."}
+        verdict = {"status": "warn", "label": "점검 필요", "detail": f"경고 {warn_count}개를 먼저 처리하면 원고와 설정 흐름이 안정됩니다."}
     elif warn_count == 1:
         verdict = {"status": "caution", "label": "주의", "detail": "확인할 항목 1개가 있습니다."}
     else:
-        verdict = {"status": "ok", "label": "안정", "detail": "장면 연결, 후보 처리, 온톨로지 감지가 안정적입니다."}
+        verdict = {"status": "ok", "label": "안정", "detail": "장면 연결, 후보 처리, 설정 감지가 안정적입니다."}
 
     next_actions = ["설정 변화 감지로 신규/변경/충돌 후보를 최신화하세요."]
     if pending_candidates:
-        next_actions.append("온톨로지 탭에서 이 화의 검토 대기 후보를 승인/반려하세요.")
+        next_actions.append("설정/관계 탭에서 이 화의 검토 대기 후보를 승인/반려하세요.")
     if any(item["type"] == "scene_link" and item["status"] == "warn" for item in checks):
         next_actions.append("원고의 연결 장면 ID와 작품 시간축 장 번호를 정리하세요.")
     if not impact["referenced_entities"]:
@@ -625,14 +625,14 @@ def _revise_paragraph(original: str, instruction: str) -> str:
 def _revise_full_manuscript(original: str, instruction: str, context: dict[str, Any]) -> str:
     sentence = instruction.strip().rstrip(".")
     ontology_names = [item["name"] for item in context["ontology"]["entities"][:3]]
-    focus = ", ".join(ontology_names) or "현재 온톨로지"
+    focus = ", ".join(ontology_names) or "현재 설정"
     return "\n".join(
         [
             original.rstrip(),
             "",
             f"AI 수정 반영: {sentence}.",
-            f"온톨로지 기준점({focus})을 유지하면서 장면의 인과와 감정선을 보강한다.",
-            "온톨로지 변화 확인: 새 지식·관계·상태 후보는 승인 전까지 원고 메모로만 남긴다.",
+            f"설정 기준점({focus})을 유지하면서 장면의 인과와 감정선을 보강한다.",
+            "설정 변화 확인: 새 지식·관계·상태 후보는 승인 전까지 원고 메모로만 남긴다.",
         ]
     )
 
@@ -728,7 +728,7 @@ def _normalize_agent_ontology_candidates(
                 "change_type": change_type,
                 "target_type": _normalize_candidate_type(target_type),
                 "target_name": target_name,
-                "description": description or "온톨로지 Agent 응답에서 추출한 후보입니다.",
+                "description": description or "설정 Agent 응답에서 분리한 후보입니다.",
                 "title": title,
                 "source": source,
             }
@@ -738,7 +738,7 @@ def _normalize_agent_ontology_candidates(
 
 def _normalize_candidate_type(target_type: str) -> str:
     mapping = {
-        "Entity": "엔티티",
+        "Entity": "설정",
         "Relation": "관계",
         "State": "상태",
         "Event": "사건",
@@ -769,14 +769,14 @@ def _ontology_agent_answer(prompt: str, context: dict[str, Any], candidates: lis
     entity_count = len(context["ontology"]["entities"])
     relation_count = len(context["ontology"]["relations"])
     candidate_names = ", ".join(candidate["target_name"] for candidate in candidates)
-    return f"전체 온톨로지(엔티티 {entity_count}개, 관계 {relation_count}개)와 최근 원고 맥락을 함께 확인했습니다. 요청은 기존 사실과 충돌하지 않도록 후보로만 분리했습니다. 추출 후보: {candidate_names}."
+    return f"전체 설정(설정 {entity_count}개, 관계 {relation_count}개)과 최근 원고 맥락을 함께 확인했습니다. 요청은 기존 사실과 충돌하지 않도록 후보로만 분리했습니다. 후보: {candidate_names}."
 
 
 def _paragraph_conflict_issues(body: str, workspace: StoryWorkspace, writing: dict[str, Any]) -> list[dict[str, Any]]:
     impact = _impact_for_text(body, workspace)
     issues: list[dict[str, Any]] = []
     if not impact["referenced_entities"]:
-        issues.append({"level": "warning", "label": "등장 엔티티 없음", "detail": "수정 문단이 현재 온톨로지 인물/장소를 거의 참조하지 않습니다."})
+        issues.append({"level": "warning", "label": "등장 설정 없음", "detail": "수정 문단이 현재 설정의 인물/장소를 거의 참조하지 않습니다."})
     scene_id = str(writing.get("scene_id") or "")
     if scene_id in workspace.scenes:
         for issue in workspace.validate_scene(scene_id):
@@ -842,7 +842,7 @@ def _next_episode_context(workspace: StoryWorkspace, writings: list[dict[str, An
     return {
         "previous_episode": previous_episode,
         "previous_summary": _summarize_text(str(previous.get("body", ""))),
-        "current_ontology_state": f"엔티티 {len(workspace.entities)}개 · 관계 {len(workspace.relations)}개 · 지식 {len(workspace.knowledge_facts)}개",
+        "current_ontology_state": f"설정 {len(workspace.entities)}개 · 관계 {len(workspace.relations)}개 · 지식 {len(workspace.knowledge_facts)}개",
         "unresolved_hooks": unresolved_hooks,
         "ontology_focus": ontology_focus,
         "relationship_focus": relationship_focus,
@@ -1448,7 +1448,7 @@ def _impact_for_text(text: str, workspace: StoryWorkspace) -> dict[str, Any]:
         "referenced_entities": referenced_entities,
         "relation_changes": relation_changes,
         "knowledge_changes": knowledge_changes,
-        "summary": f"엔티티 {len(referenced_entities)}개, 관계 변화 {len(relation_changes)}개, 지식 변화 {len(knowledge_changes)}개 감지",
+        "summary": f"설정 {len(referenced_entities)}개, 관계 변화 {len(relation_changes)}개, 지식 변화 {len(knowledge_changes)}개 감지",
     }
 
 

@@ -323,7 +323,7 @@ def test_extract_ontology_from_writing_adds_agent_response_candidates_only(tmp_p
     assert payload["writing_id"] == "episode_royal_01"
     assert payload["writing"]["body"].startswith("아린은 왕궁")
     assert payload["context"]["ontology"]["entities"]
-    assert payload["workflow"] == ["회차 원고 읽기", "기존 온톨로지와 비교", "응답 JSON에서 후보 추출", "승인 후 그래프 반영"]
+    assert payload["workflow"] == ["회차 원고 읽기", "기존 설정과 비교", "응답 JSON에서 후보 분리", "승인 후 관계도 반영"]
     assert {candidate["target_name"] for candidate in payload["extracted_candidates"]} == {
         "왕실 서기관 → 전달한다 → 익명 편지",
         "왕실 서기관은 진짜 발신자를 모른다",

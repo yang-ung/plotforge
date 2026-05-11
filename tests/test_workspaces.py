@@ -805,6 +805,19 @@ def test_dense_support_panels_are_collapsible_and_scroll_bounded() -> None:
     assert ".assistant-tool-card .change-list" in styles
 
 
+def test_workspace_create_layout_stacks_brief_and_result_vertically() -> None:
+    client = TestClient(create_app())
+
+    html = client.get("/").text
+    styles = client.get("/static/styles.css").text
+
+    assert 'class="generator-grid workspace-create-grid"' in html
+    assert ".workspace-create-grid { grid-template-columns: 1fr; }" in styles
+    assert "grid-template-columns: minmax(320px, 460px) 1fr" not in styles
+    assert ".workspace-create-grid .generator-form { max-width: none; }" in styles
+    assert ".workspace-create-grid #workspace-design-result { max-height: min(72vh, 860px); }" in styles
+
+
 def test_long_result_sections_are_scroll_bounded_instead_of_stretching_panels() -> None:
     client = TestClient(create_app())
 

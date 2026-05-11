@@ -170,6 +170,9 @@ h2 { margin-top: 0; letter-spacing: -0.3px; }
 .workspace-chip.active { outline: 1px solid var(--accent); background: rgba(113,112,255,0.12); }
 .compact-label { min-width: 260px; }
 .generator-grid { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: 20px; align-items: start; }
+.workspace-create-grid { grid-template-columns: 1fr; }
+.workspace-create-grid .generator-form { max-width: none; }
+.workspace-create-grid #workspace-design-result { max-height: min(72vh, 860px); }
 .generator-form, .scene-fields { display: grid; gap: 14px; align-self: start; }
 .result-scroll-pane,
 #workspace-design-result,
@@ -239,9 +242,6 @@ button:disabled { opacity: 0.65; cursor: progress; }
 
 .workspace-create-panel {
   border-color: rgba(113,112,255,0.18);
-}
-.workspace-create-grid {
-  grid-template-columns: minmax(320px, 460px) 1fr;
 }
 .ghost-card {
   color: var(--muted-2);

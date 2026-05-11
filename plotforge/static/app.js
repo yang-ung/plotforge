@@ -93,7 +93,7 @@ function initializeMainTabs() {
       document.querySelector('.main-tab-nav')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });
-  activateMainTab(window.activePlotForgeTab || 'workspace');
+  activateMainTab(window.activePlotForgeTab || 'writing');
 }
 
 function renderWorkspaceList(workspaces) {

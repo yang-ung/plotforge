@@ -557,3 +557,211 @@ pre { white-space: pre-wrap; word-break: break-word; }
 @media (max-width: 640px) {
   .chat-form { grid-template-columns: 1fr; }
 }
+
+/* Writer IDE shell: VS Code/Cursor-inspired layout for focused novel writing. */
+.plotforge-ide-shell {
+  min-height: 100vh;
+  height: calc(100vh - 28px);
+  display: grid;
+  grid-template-columns: 56px minmax(240px, 300px) minmax(0, 1fr) minmax(300px, 360px);
+  grid-template-rows: 64px minmax(0, 1fr) 28px;
+  background:
+    radial-gradient(circle at 50% -10%, rgba(113,112,255,0.16), transparent 30%),
+    #0b0f16;
+  overflow: hidden;
+}
+.ide-topbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(13, 17, 25, 0.94);
+  backdrop-filter: blur(18px);
+}
+.window-dots { display: flex; gap: 7px; flex: 0 0 auto; }
+.window-dots span { width: 12px; height: 12px; border-radius: 999px; background: #ff5f57; box-shadow: 18px 0 #ffbd2e, 36px 0 #28c840; }
+.ide-topbar .eyebrow { margin: 0 0 2px; color: #9ca3ff; }
+.ide-topbar h1 { margin: 0; font-size: 18px; line-height: 1.1; letter-spacing: -0.2px; }
+.ide-command-hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ide-activity-bar {
+  grid-column: 1;
+  grid-row: 2 / 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-right: 1px solid var(--border);
+  background: #080b11;
+}
+.activity-icon {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: #8f98ad;
+  text-decoration: none;
+  border: 1px solid transparent;
+}
+.activity-icon.active,
+.activity-icon:hover {
+  color: #fff;
+  border-color: rgba(113,112,255,0.34);
+  background: rgba(113,112,255,0.16);
+}
+.ide-explorer {
+  grid-column: 2;
+  grid-row: 2 / 3;
+  min-width: 0;
+  overflow: auto;
+  padding: 18px 14px;
+  border-right: 1px solid var(--border);
+  background: #101620;
+}
+.explorer-title {
+  color: #e5e7eb;
+  font-size: 12px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+.explorer-copy { font-size: 13px; line-height: 1.55; margin: 0 0 14px; }
+.explorer-mini-card,
+.assistant-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(255,255,255,0.035);
+  padding: 13px;
+}
+.explorer-mini-card { display: grid; gap: 8px; margin-top: 16px; color: var(--muted-2); font-size: 13px; }
+.explorer-mini-card strong { color: var(--text); }
+.ide-editor-stage {
+  grid-column: 3;
+  grid-row: 2 / 3;
+  min-width: 0;
+  overflow: auto;
+  background:
+    linear-gradient(90deg, rgba(255,255,255,0.018), transparent 44px),
+    #0d1119;
+}
+.ide-assistant-rail {
+  grid-column: 4;
+  grid-row: 2 / 3;
+  min-width: 0;
+  overflow: auto;
+  padding: 18px;
+  border-left: 1px solid var(--border);
+  background: #101620;
+}
+.assistant-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  color: #e5e7eb;
+  font-size: 12px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.assistant-head strong {
+  color: #111827;
+  background: var(--warning);
+  border-radius: 999px;
+  padding: 4px 8px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.assistant-card { margin-bottom: 12px; }
+.assistant-card b { display: block; margin-bottom: 7px; }
+.ide-status-bar {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  background: #111827;
+  color: #9ca3af;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  overflow: hidden;
+}
+.ide-status-bar span { white-space: nowrap; }
+.plotforge-ide-shell .main-tab-nav {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+  overflow: visible;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  backdrop-filter: none;
+  scroll-snap-type: none;
+}
+.plotforge-ide-shell .main-tab {
+  justify-content: flex-start;
+  text-align: left;
+  border-radius: 10px;
+  min-height: 40px;
+  padding: 10px 12px;
+  color: #cbd5e1;
+  background: transparent;
+}
+.plotforge-ide-shell .main-tab.active {
+  color: #fff;
+  background: rgba(113,112,255,0.18);
+  box-shadow: inset 3px 0 0 var(--accent), 0 0 0 1px rgba(113,112,255,0.20);
+}
+.plotforge-ide-shell .tab-hint { font-size: 12px; padding: 6px 12px; }
+.plotforge-ide-shell .layout { padding: 22px; gap: 18px; }
+.plotforge-ide-shell .panel {
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.022));
+  box-shadow: 0 18px 50px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.04);
+}
+#writings-section.panel {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(113,112,255,0.10), transparent 34%),
+    linear-gradient(180deg, rgba(255,255,255,0.050), rgba(255,255,255,0.024));
+}
+@media (max-width: 1180px) {
+  .plotforge-ide-shell {
+    height: auto;
+    min-height: 100vh;
+    grid-template-columns: 52px minmax(210px, 270px) minmax(0, 1fr);
+    grid-template-rows: 64px auto minmax(0, 1fr) 28px;
+    overflow: visible;
+  }
+  .ide-assistant-rail { grid-column: 2 / 4; grid-row: 3; border-left: 0; border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .assistant-head { grid-column: 1 / -1; margin-bottom: 0; }
+  .ide-editor-stage { grid-column: 3; grid-row: 2; }
+  .ide-status-bar { grid-row: 4; }
+}
+@media (max-width: 760px) {
+  .plotforge-ide-shell { display: block; height: auto; overflow: visible; padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .ide-topbar { min-height: 64px; position: sticky; top: 0; z-index: 30; }
+  .ide-command-hint { display: none; }
+  .ide-activity-bar { display: none; }
+  .ide-explorer { border-right: 0; border-bottom: 1px solid var(--border); }
+  .plotforge-ide-shell .main-tab-nav { display: flex; overflow-x: auto; scroll-snap-type: x proximity; }
+  .plotforge-ide-shell .main-tab { flex: 0 0 auto; text-align: center; border-radius: 999px; }
+  .ide-assistant-rail { display: block; border-left: 0; border-top: 1px solid var(--border); }
+  .ide-status-bar { position: fixed; left: 0; right: 0; bottom: 0; min-height: 34px; z-index: 40; }
+  .plotforge-ide-shell .layout { padding: 14px; }
+}

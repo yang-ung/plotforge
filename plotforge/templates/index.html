@@ -7,41 +7,50 @@
     <link rel="stylesheet" href="/static/styles.css?v=8af1160" />
   </head>
   <body>
-    <header class="hero">
-      <div>
-        <p class="eyebrow">장편 작가를 위한 집필 작업실</p>
-        <h1>{{ project_name }}</h1>
-        <p class="subtitle">{{ page_title }}</p>
-      </div>
-      <div class="hero-card">
-        <div class="hero-label">핵심 기능</div>
-        <ul>
-          <li>작품별 워크스페이스를 분리해 서로 다른 세계관과 집필물을 관리합니다.</li>
-          <li>인물·세력·장소·관계·지식·장면을 시간 흐름에 따라 확인합니다.</li>
-          <li>집필한 원고에서 인물·관계·비밀 공개 변화를 감지합니다.</li>
-          <li>미해결 떡밥과 다음 작업을 관리해 장편 연재 흐름을 잃지 않게 합니다.</li>
-        </ul>
-      </div>
-    </header>
+    <div class="plotforge-ide-shell">
+      <header class="ide-topbar">
+        <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div>
+          <p class="eyebrow">장편 작가를 위한 집필 IDE</p>
+          <h1>{{ project_name }}</h1>
+        </div>
+        <div class="ide-command-hint">⌘K 집필 명령 · ⌘P 화 이동 · 집필에 집중</div>
+      </header>
 
-    <nav class="mobile-quick-nav" aria-label="모바일 빠른 이동">
-      <a href="#workspace-section">작품</a>
-      <a href="#market-workflow-section">시장조사</a>
-      <a href="#graph-section">그래프</a>
-      <a href="#writings-section">원고</a>
-      <a href="#analysis-section">분석</a>
-    </nav>
+      <aside class="ide-activity-bar" aria-label="작가 도구 바">
+        <a class="activity-icon active" href="#writings-section" title="원고">✍</a>
+        <a class="activity-icon" href="#ontology-candidates-section" title="설정">◎</a>
+        <a class="activity-icon" href="#story-hooks-section" title="떡밥">※</a>
+        <a class="activity-icon" href="#graph-section" title="관계도">⌁</a>
+        <a class="activity-icon" href="#next-episode-section" title="다음 작업">⚡</a>
+      </aside>
 
-    <nav class="main-tab-nav" aria-label="작업 영역 탭">
-      <button class="main-tab active" data-tab-target="workspace" type="button" aria-selected="true">작품 선택</button>
-      <button class="main-tab" data-tab-target="ontology" type="button" aria-selected="false">설정/관계</button>
-      <button class="main-tab" data-tab-target="writing" type="button" aria-selected="false">집필 작업실</button>
-      <button class="main-tab" data-tab-target="ai" type="button" aria-selected="false">AI 집필</button>
-      <button class="main-tab" data-tab-target="analysis" type="button" aria-selected="false">변화 분석</button>
-      <span class="tab-hint">선택한 탭만 표시</span>
-    </nav>
+      <aside class="ide-explorer">
+        <div class="explorer-title">원고 탐색기</div>
+        <p class="muted explorer-copy">작품, 화별 원고, 설정, 떡밥을 VS Code처럼 왼쪽에서 빠르게 전환합니다.</p>
+        <nav class="mobile-quick-nav" aria-label="모바일 빠른 이동">
+          <a href="#workspace-section">작품</a>
+          <a href="#market-workflow-section">시장조사</a>
+          <a href="#graph-section">그래프</a>
+          <a href="#writings-section">원고</a>
+          <a href="#analysis-section">분석</a>
+        </nav>
+        <nav class="main-tab-nav" aria-label="작업 영역 탭">
+          <button class="main-tab" data-tab-target="workspace" type="button" aria-selected="false">작품 선택</button>
+          <button class="main-tab" data-tab-target="ontology" type="button" aria-selected="false">설정/관계</button>
+          <button class="main-tab active" data-tab-target="writing" type="button" aria-selected="true">집필 작업실</button>
+          <button class="main-tab" data-tab-target="ai" type="button" aria-selected="false">AI 집필</button>
+          <button class="main-tab" data-tab-target="analysis" type="button" aria-selected="false">변화 분석</button>
+          <span class="tab-hint">선택한 탭만 표시</span>
+        </nav>
+        <div class="explorer-mini-card">
+          <strong>오늘의 작업 큐</strong>
+          <span>미승인 설정 · 미회수 떡밥 · 모순 경고를 집필 화면에서 바로 확인</span>
+        </div>
+      </aside>
 
-    <main class="layout">
+      <section class="ide-editor-stage" aria-label="집필 편집 영역">
+        <main class="layout">
       <section id="workspace-section" class="panel tab-panel" data-tab-panel="workspace">
         <div class="section-head">
           <div>
@@ -289,6 +298,12 @@
         <div id="graph" class="graph-view"></div>
       </section>
 
+      <section id="writings-section" class="panel tab-panel is-hidden" data-tab-panel="writing">
+        <h2>화별 원고</h2>
+        <p class="muted">연재 단위는 1화·2화처럼 ‘화’로 표시하고, 작품 시간축은 1장·2장처럼 ‘장’으로 표시합니다. 한 화가 여러 장면/장에 걸칠 수 있어 원고와 시간축을 분리해 봅니다.</p>
+        <div id="writings" class="stack"></div>
+      </section>
+
       <section class="panel two-column tab-panel is-hidden" data-tab-panel="writing">
         <div>
           <h2>장면</h2>
@@ -298,12 +313,6 @@
           <h2>검증 이슈</h2>
           <div id="issues" class="stack"></div>
         </div>
-      </section>
-
-      <section id="writings-section" class="panel tab-panel is-hidden" data-tab-panel="writing">
-        <h2>화별 원고</h2>
-        <p class="muted">연재 단위는 1화·2화처럼 ‘화’로 표시하고, 작품 시간축은 1장·2장처럼 ‘장’으로 표시합니다. 한 화가 여러 장면/장에 걸칠 수 있어 원고와 시간축을 분리해 봅니다.</p>
-        <div id="writings" class="stack"></div>
       </section>
 
       <section id="story-hooks-section" class="panel tab-panel is-hidden" data-tab-panel="writing">
@@ -358,8 +367,35 @@
         </form>
         <div id="analysis-result" class="stack"></div>
       </section>
-    </main>
+        </main>
+      </section>
 
-    <script src="/static/app.js?v=8af1160" defer></script>
+      <aside class="ide-assistant-rail" aria-label="작가 보조 패널">
+        <div class="assistant-head">
+          <span>작가 보조 패널</span>
+          <strong>Focus</strong>
+        </div>
+        <div class="assistant-card">
+          <b>Codex 연결 상태</b>
+          <p id="assistant-codex-copy" class="muted">AI 집필 탭에서 실시간 연결 상태를 확인합니다.</p>
+        </div>
+        <div class="assistant-card">
+          <b>오늘의 작업 큐</b>
+          <p class="muted">모순 검사, 설정 변화 감지, 미회수 떡밥을 원고 옆에서 바로 처리합니다.</p>
+        </div>
+        <div class="assistant-card">
+          <b>집필에 집중</b>
+          <p class="muted">중앙 원고를 가장 넓게 두고 보조 정보는 오른쪽 레일로 정리했습니다.</p>
+        </div>
+      </aside>
+
+      <footer class="ide-status-bar">
+        <span>PlotForge 작가 IDE</span>
+        <span>집필 작업실 기본 진입</span>
+        <span>설정 변화 · 모순 검사 · 떡밥 보드</span>
+      </footer>
+    </div>
+
+    <script src="/static/app.js?v=18e6c09-ide" defer></script>
   </body>
 </html>

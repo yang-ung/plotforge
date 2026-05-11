@@ -671,6 +671,32 @@ def test_mobile_ui_has_sticky_quick_navigation_and_touch_safe_layout() -> None:
     assert 'min-width: 680px' in styles
 
 
+def test_writer_ide_shell_frames_the_app_like_a_focused_writing_editor() -> None:
+    client = TestClient(create_app())
+
+    html = client.get("/").text
+    script = client.get("/static/app.js").text
+    styles = client.get("/static/styles.css").text
+    combined = html + "\n" + script + "\n" + styles
+
+    assert 'class="plotforge-ide-shell"' in html
+    assert 'class="ide-activity-bar"' in html
+    assert 'class="ide-explorer"' in html
+    assert 'class="ide-editor-stage"' in html
+    assert 'class="ide-assistant-rail"' in html
+    assert 'class="ide-status-bar"' in html
+    assert "원고 탐색기" in combined
+    assert "작가 보조 패널" in combined
+    assert "오늘의 작업 큐" in combined
+    assert "Codex 연결 상태" in combined
+    assert "집필에 집중" in combined
+    assert "main-tab-nav" in combined
+    assert "grid-template-columns: 56px minmax(240px, 300px) minmax(0, 1fr) minmax(300px, 360px)" in styles
+    assert "height: calc(100vh - 28px)" in styles
+    assert "position: sticky" in styles
+    assert "window.activePlotForgeTab || 'writing'" in script
+
+
 def test_main_dashboard_uses_tabs_to_hide_inactive_sections() -> None:
     client = TestClient(create_app())
 

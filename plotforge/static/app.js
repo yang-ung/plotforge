@@ -141,19 +141,25 @@ function initializePanelResizers() {
   });
 }
 
+function formatWritingFileName(writing) {
+  const episode = writing.episode ?? writing.chapter ?? '-';
+  const rawTitle = (writing.title || '').replace(/^\d+화 · /, '').trim();
+  const title = rawTitle ? ` ${rawTitle}` : '';
+  return `${episode}화${title}.md`;
+}
+
 function renderExplorerWritingList(writings) {
   const node = document.getElementById('explorer-writing-list');
   if (!node) return;
   const sorted = [...(writings || [])].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
   if (!sorted.length) {
-    node.innerHTML = '<div class="muted explorer-empty">아직 쓴 화가 없습니다.</div>';
+    node.innerHTML = '<p class="explorer-empty">아직 작성된 화가 없습니다.</p>';
     return;
   }
   node.innerHTML = sorted.map(writing => `
-    <button class="explorer-writing-item ${writing.id === selectedWritingId ? 'active' : ''}" type="button" data-explorer-writing-id="${escapeHtml(writing.id)}">
-      <span class="episode-number">${writing.episode ?? writing.chapter ?? '-'}화</span>
-      <strong>${escapeHtml((writing.title || '').replace(/^\d+화 · /, ''))}</strong>
-      <small>${escapeHtml(writing.summary || '원고 열기')}</small>
+    <button class="explorer-writing-item ${writing.id === selectedWritingId ? 'active' : ''}" type="button" data-explorer-writing-id="${escapeHtml(writing.id)}" title="${escapeHtml(formatWritingFileName(writing))}">
+      <span class="explorer-file-icon" aria-hidden="true">◇</span>
+      <span class="explorer-writing-file">${escapeHtml(formatWritingFileName(writing))}</span>
     </button>
   `).join('');
   node.querySelectorAll('[data-explorer-writing-id]').forEach(button => {

@@ -717,8 +717,12 @@ def test_writer_ide_activity_bar_and_episode_list_are_real_navigation() -> None:
     assert "initializeActivityBar" in script
     assert "renderExplorerWritingList" in script
     assert "data-explorer-writing-id" in script
+    assert "explorer-writing-file" in script
+    assert "formatWritingFileName" in script
     assert "selectedWritingId = button.dataset.explorerWritingId" in script
     assert "activateMainTab(button.dataset.activityTarget" in script
+    assert "원고 열기" not in combined
+    assert "writing.summary" not in script
     assert "의미없는 장식" not in combined
 
 

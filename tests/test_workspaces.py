@@ -574,11 +574,15 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "화 선택" not in combined
     assert "회차 선택" not in combined
     assert "선택 회차" not in combined
-    assert "그래프 캔버스" in combined
-    assert "노드 상세" in combined
-    assert "그래프 필터" in combined
-    assert "시간축" in combined
-    assert "유효 구간" in combined
+    assert "설정 관계 한눈에" in html
+    assert "핵심 설정" in combined
+    assert "관계 흐름" in combined
+    assert "누가 무엇을 알고 있나" in combined
+    assert "작품 시간 흐름" in combined
+    assert "그래프 캔버스" not in html
+    assert "노드 상세" not in html
+    assert "그래프 필터" not in html
+    assert html.index('id="setting-map-section"') < html.index('id="ontology-agent-section"')
     assert "변화 분석" in combined
     assert "시장 조사 기반 집필 시퀀스" in combined
     assert "새 워크스페이스 만들기" in combined
@@ -685,8 +689,14 @@ def test_mobile_ui_has_sticky_quick_navigation_and_touch_safe_layout() -> None:
     assert 'min-height: 44px' in styles
     assert 'safe-area-inset-bottom' in styles
     assert 'overflow-x: auto' in styles
-    assert 'graph-canvas-scroll' in script
-    assert 'min-width: 680px' in styles
+    assert 'renderSettingMap' in script
+    assert 'setting-map-grid' in styles
+    assert 'grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr))' in styles
+    assert '.setting-map-panel {\n  overflow: visible;' in styles
+    assert 'setting-relation-card' in script
+    assert 'setting-knowledge-card' in script
+    assert 'graph-canvas-scroll' not in html
+    assert 'min-width: 680px' not in styles
 
 
 def test_writer_ide_shell_frames_the_app_like_a_focused_writing_editor() -> None:
@@ -838,9 +848,9 @@ def test_long_result_sections_are_scroll_bounded_instead_of_stretching_panels() 
     assert "max-height: min(58vh, 640px)" in styles
     assert "#ontology-candidates" in styles
     assert "max-height: min(62vh, 720px)" in styles
-    assert ".graph-panel" in styles
-    assert "min-height: min(80vh, 920px)" in styles
-    assert "max-height: min(86vh, 980px)" in styles
+    assert ".setting-map-panel" in styles
+    assert ".setting-map-board" in styles
+    assert "#setting-map" in styles
     assert ".next-episode-grid .next-context-card p," in styles
     assert "max-height: 120px; overflow: auto" in styles
 

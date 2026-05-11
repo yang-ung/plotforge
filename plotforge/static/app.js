@@ -39,7 +39,7 @@ async function loadWorkspace(workspaceId = activeWorkspaceId) {
 
   renderProject(payload.project);
   renderSummary(payload.summary);
-  renderGraph(payload.graph);
+  renderSettingMap(payload);
   renderOntologyCandidates(payload.ontology_candidates || []);
   renderSceneCards(payload.scenes);
   renderIssues(payload.scene_validation_issues);
@@ -219,6 +219,151 @@ function renderSummary(summary) {
       </div>
     `)
     .join('');
+}
+
+function renderSettingMap(payload) {
+  const root = document.getElementById('setting-map');
+  if (!root) return;
+  const entities = payload?.entities || [];
+  const relations = payload?.relations || [];
+  const knowledge = payload?.knowledge_facts || [];
+  const scenes = payload?.scenes || [];
+  const writings = payload?.writings || [];
+  const grouped = groupBy(entities, entity => entity.type_label || entity.entity_type || '설정');
+  root.innerHTML = `
+    <div class="setting-map-grid">
+      <section class="setting-map-column setting-map-wide" aria-label="핵심 설정">
+        <div class="setting-map-heading">
+          <h3>핵심 설정</h3>
+          <span>${entities.length}개</span>
+        </div>
+        <div class="setting-entity-groups">
+          ${Object.entries(grouped).map(([label, items]) => renderSettingEntityGroup(label, items, relations, writings)).join('')}
+        </div>
+      </section>
+      <section class="setting-map-column" aria-label="관계 흐름">
+        <div class="setting-map-heading">
+          <h3>관계 흐름</h3>
+          <span>${relations.length}개</span>
+        </div>
+        <div class="setting-relation-list">
+          ${relations.length ? relations.map(renderSettingRelationCard).join('') : '<div class="ghost-card">등록된 관계가 없습니다.</div>'}
+        </div>
+      </section>
+      <section class="setting-map-column" aria-label="누가 무엇을 알고 있나">
+        <div class="setting-map-heading">
+          <h3>누가 무엇을 알고 있나</h3>
+          <span>${knowledge.length}개</span>
+        </div>
+        <div class="setting-knowledge-list">
+          ${knowledge.length ? knowledge.map(renderSettingKnowledgeCard).join('') : '<div class="ghost-card">등록된 지식이 없습니다.</div>'}
+        </div>
+      </section>
+    </div>
+    <section class="setting-timeline-board" aria-label="작품 시간 흐름">
+      <div class="setting-map-heading">
+        <h3>작품 시간 흐름</h3>
+        <span>${scenes.length}장면 · ${writings.length}화</span>
+      </div>
+      <div class="setting-timeline-strip">
+        ${scenes.length ? [...scenes].sort((a, b) => (a.chapter || 0) - (b.chapter || 0)).map(scene => renderSettingSceneCard(scene, writings)).join('') : '<div class="ghost-card">등록된 장면이 없습니다.</div>'}
+      </div>
+    </section>
+  `;
+}
+
+function groupBy(items, getter) {
+  return items.reduce((groups, item) => {
+    const key = getter(item);
+    groups[key] = groups[key] || [];
+    groups[key].push(item);
+    return groups;
+  }, {});
+}
+
+function renderSettingEntityGroup(label, entities, relations, writings) {
+  return `
+    <div class="setting-entity-group">
+      <div class="setting-group-title"><strong>${escapeHtml(label)}</strong><span>${entities.length}</span></div>
+      <div class="setting-entity-list">
+        ${entities.map(entity => renderSettingEntityCard(entity, relations, writings)).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderSettingEntityCard(entity, relations, writings) {
+  const connected = relations.filter(relation => relation.subject_id === entity.id || relation.object_id === entity.id);
+  const appearances = writings.filter(writing => writing.impact?.referenced_entities?.some(item => item.entity_id === entity.id));
+  const importantAttrs = [
+    ...(entity.desires || []).slice(0, 1).map(value => `욕망: ${value}`),
+    ...(entity.secrets || []).slice(0, 1).map(value => `비밀: ${value}`),
+    entity.ideology ? `이념: ${entity.ideology}` : '',
+    entity.region ? `지역: ${entity.region}` : '',
+  ].filter(Boolean);
+  return `
+    <article class="setting-entity-card">
+      <div class="setting-card-topline">
+        <span class="badge">${escapeHtml(entity.type_label || entity.entity_type || '설정')}</span>
+        <span class="muted">연결 ${connected.length} · 등장 ${appearances.length}화</span>
+      </div>
+      <h4>${escapeHtml(entity.name)}</h4>
+      <p>${escapeHtml(entity.summary || '')}</p>
+      ${importantAttrs.length ? `<div class="setting-chip-row">${importantAttrs.map(item => `<span>${escapeHtml(item)}</span>`).join('')}</div>` : ''}
+      ${connected.length ? `<ul class="setting-mini-relations">${connected.slice(0, 3).map(relation => `<li>${escapeHtml(relation.subject_name)} → ${escapeHtml(relation.predicate_label || predicateLabel(relation.predicate))} → ${escapeHtml(relation.object_name)}</li>`).join('')}</ul>` : ''}
+    </article>
+  `;
+}
+
+function renderSettingRelationCard(relation) {
+  const intensity = relation.intensity !== null && relation.intensity !== undefined ? ` · 강도 ${relation.intensity}` : '';
+  return `
+    <article class="setting-relation-card">
+      <div class="relation-flow-line">
+        <strong>${escapeHtml(relation.subject_name)}</strong>
+        <span>${escapeHtml(relation.predicate_label || predicateLabel(relation.predicate))}</span>
+        <strong>${escapeHtml(relation.object_name)}</strong>
+      </div>
+      <p class="muted">${escapeHtml(relation.visibility_label || relation.visibility || '범위 미정')} · ${escapeHtml(spanLabel(relation.span))}${escapeHtml(intensity)}</p>
+    </article>
+  `;
+}
+
+function renderSettingKnowledgeCard(fact) {
+  return `
+    <article class="setting-knowledge-card">
+      <div class="setting-card-topline">
+        <span class="badge">${escapeHtml(fact.knower_name || displayNameForEntity(fact.knower_id))}</span>
+        <span class="muted">확신도 ${fact.certainty ?? '-'}</span>
+      </div>
+      <h4>${escapeHtml(fact.fact)}</h4>
+      <p class="muted">출처: ${escapeHtml(sourceLabel(fact.source || '미상'))} · ${escapeHtml(spanLabel(fact.span))}</p>
+    </article>
+  `;
+}
+
+function renderSettingSceneCard(scene, writings) {
+  const writing = writings.find(item => item.scene_id === scene.id || item.chapter === scene.chapter);
+  return `
+    <article class="setting-scene-card">
+      <span class="badge">${scene.chapter}장${writing ? ` · ${writing.episode}화` : ''}</span>
+      <h4>${escapeHtml(scene.goal)}</h4>
+      <p>${escapeHtml(scene.conflict || '')}</p>
+      <p class="muted">시점 ${escapeHtml(scene.pov_name || '미정')} · 장소 ${escapeHtml(scene.location_name || '미정')}</p>
+      ${scene.participant_names?.length ? `<p class="muted">등장: ${scene.participant_names.map(escapeHtml).join(', ')}</p>` : ''}
+      ${scene.validation_issues?.length ? `<span class="warning-pill">검증 이슈 ${scene.validation_issues.length}</span>` : ''}
+    </article>
+  `;
+}
+
+function spanLabel(span) {
+  if (!span) return '전체 구간';
+  const start = span.start_chapter;
+  const end = span.end_chapter;
+  if ((start === null || start === undefined) && (end === null || end === undefined)) return '전체 구간';
+  if (start !== null && start !== undefined && (end === null || end === undefined)) return `${start}장부터`;
+  if ((start === null || start === undefined) && end !== null && end !== undefined) return `${end}장까지`;
+  return `${start}~${end}장`;
 }
 
 function renderOntologyCandidates(candidates) {
@@ -782,7 +927,7 @@ async function saveWritingDraft(writingId) {
     workspacePayload.writings = (workspacePayload.writings || []).map(writing => writing.id === writingId ? payload.writing : writing);
     selectedWritingId = writingId;
     renderWritings(workspacePayload.writings);
-    renderGraph(workspacePayload.graph);
+    renderSettingMap(workspacePayload);
     const refreshedStatus = document.getElementById(`writing-save-status-${writingId}`);
     if (refreshedStatus) refreshedStatus.textContent = `저장 완료 · 버전 ${payload.writing.revision}`;
   } catch (error) {

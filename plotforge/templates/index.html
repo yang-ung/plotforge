@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{ project_name }} · {{ page_title }}</title>
-    <link rel="stylesheet" href="/static/styles.css?v=workspace-create-stack" />
+    <link rel="stylesheet" href="/static/styles.css?v=setting-map" />
   </head>
   <body>
     <div class="plotforge-ide-shell">
@@ -19,7 +19,7 @@
       <aside class="ide-activity-bar" aria-label="작가 도구 바">
         <button class="activity-icon active" data-activity-target="writing" data-scroll-target="writings-section" type="button" title="원고">✍</button>
         <button class="activity-icon" data-activity-target="ontology" data-scroll-target="ontology-candidates-section" type="button" title="설정">◎</button>
-        <button class="activity-icon" data-activity-target="ontology" data-scroll-target="graph-section" type="button" title="관계도">⌁</button>
+        <button class="activity-icon" data-activity-target="ontology" data-scroll-target="setting-map-section" type="button" title="관계">⌁</button>
         <button class="activity-icon" data-activity-target="writing" data-scroll-target="next-episode-section" type="button" title="다음 작업">⚡</button>
         <button class="activity-icon" data-activity-target="analysis" data-scroll-target="analysis-section" type="button" title="변화 분석">↯</button>
       </aside>
@@ -129,6 +129,17 @@
             <div class="ghost-card">AI가 만든 설계안, 집필 초안, 현재 워크스페이스를 참조해 Q&A와 추가 후보를 이어서 보여줍니다.</div>
           </div>
         </div>
+      </section>
+
+      <section id="setting-map-section" class="panel setting-map-panel tab-panel is-hidden" data-tab-panel="ontology">
+        <div class="section-head">
+          <div>
+            <h2>설정 관계 한눈에</h2>
+            <p class="muted">그림을 해석하지 않아도 핵심 설정, 관계 흐름, 지식 보유자, 장면 시간 흐름을 바로 읽을 수 있게 정리합니다.</p>
+          </div>
+          <div class="status-pill">설정 · 관계 · 지식 · 장면</div>
+        </div>
+        <div id="setting-map" class="setting-map-board"></div>
       </section>
 
       <section class="panel tab-panel is-hidden" data-tab-panel="ontology">
@@ -287,17 +298,6 @@
         </div>
       </section>
 
-      <section id="graph-section" class="panel graph-panel tab-panel is-hidden" data-tab-panel="ontology">
-        <div class="section-head">
-          <div>
-            <h2>인물·설정 관계도</h2>
-            <p class="muted">인물·세력·장소·지식이 한 화면에 놓이고, 아래 시간축을 움직이면 그 시점에 유효한 관계만 선명하게 남습니다.</p>
-          </div>
-          <div class="status-pill">그래프 필터 · 시간축 · 노드 상세</div>
-        </div>
-        <div id="graph" class="graph-view"></div>
-      </section>
-
       <section id="writings-section" class="writing-focus-stage tab-panel is-hidden" data-tab-panel="writing">
         <div id="writings" class="stack"></div>
       </section>
@@ -371,6 +371,6 @@
       </footer>
     </div>
 
-    <script src="/static/app.js?v=compact-panels" defer></script>
+    <script src="/static/app.js?v=setting-map" defer></script>
   </body>
 </html>

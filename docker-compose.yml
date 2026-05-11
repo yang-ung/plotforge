@@ -9,8 +9,8 @@ services:
       HERMES_REPO_PATH: /opt/hermes-agent
       PLOTFORGE_HERMES_AUTH_PATH: /root/.hermes/auth.json
     volumes:
-      - /opt/plotforge-secrets/hermes:/root/.hermes:ro
-      - /opt/plotforge-secrets/hermes-agent:/opt/hermes-agent:ro
+      - ${HOME}/.hermes:/root/.hermes
+      - ${HOME}/.hermes/hermes-agent:/opt/hermes-agent:ro
       - /opt/plotforge-data:/app/data
     networks:
       - default

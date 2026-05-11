@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -332,6 +333,15 @@ def test_extract_json_object_reads_fenced_json_payload() -> None:
     parsed = extract_json_object(raw)
 
     assert parsed == {"title": "잿빛 왕국", "premise": "왕권 공백 이후의 미스터리"}
+
+
+def test_docker_compose_mounts_live_hermes_oauth_state_for_codex_helper() -> None:
+    compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+
+    assert "${HOME}/.hermes:/root/.hermes" in compose
+    assert "${HOME}/.hermes/hermes-agent:/opt/hermes-agent:ro" in compose
+    assert "/opt/plotforge-secrets/hermes" not in compose
+    assert "/opt/plotforge-secrets/hermes-agent" not in compose
 
 
 def test_codex_status_can_fall_back_to_auth_json_without_hermes_module(tmp_path, monkeypatch) -> None:

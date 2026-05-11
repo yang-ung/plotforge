@@ -41,7 +41,6 @@ async function loadWorkspace(workspaceId = activeWorkspaceId) {
   renderSummary(payload.summary);
   renderGraph(payload.graph);
   renderOntologyCandidates(payload.ontology_candidates || []);
-  renderStoryHooks(payload.story_hooks || []);
   renderSceneCards(payload.scenes);
   renderIssues(payload.scene_validation_issues);
   renderExplorerWritingList(payload.writings || []);
@@ -252,84 +251,6 @@ function candidateStatusLabel(status) {
   if (status === 'approved') return '승인됨';
   if (status === 'rejected') return '반려됨';
   return '검토 대기';
-}
-
-function renderStoryHooks(hooks) {
-  const node = document.getElementById('story-hooks');
-  if (!node) return;
-  if (!hooks.length) {
-    node.innerHTML = '<div class="card ghost-card">아직 관리 중인 떡밥이 없습니다. 원고를 쓰면서 독자에게 남긴 질문을 여기에 모아둘 수 있습니다.</div>';
-    return;
-  }
-  node.innerHTML = hooks.map(hook => `
-    <article class="story-hook-card ${escapeHtml(hook.status || 'open')}">
-      <div class="story-hook-main">
-        <div class="workflow-head">
-          <span class="status-pill">${escapeHtml(hook.status_label || '미회수')}</span>
-          <strong>${escapeHtml(hook.title || '이름 없는 떡밥')}</strong>
-        </div>
-        <p>${escapeHtml(hook.description || '')}</p>
-        <div class="hook-meta-row">
-          <span>${escapeHtml(hook.introduced_in || '-')}화에서 시작</span>
-          <span>${hook.planned_resolution_in ? `${escapeHtml(hook.planned_resolution_in)}화 전후 회수 예정` : '회수 시점 미정'}</span>
-        </div>
-        ${hook.related_entities?.length ? `<p class="muted">관련 인물/설정: ${hook.related_entities.map(escapeHtml).join(', ')}</p>` : ''}
-      </div>
-      <div class="story-hook-side">
-        <label>
-          상태
-          <select data-story-hook-status="${escapeHtml(hook.id)}">
-            ${storyHookStatusOption('open', '미회수', hook.status)}
-            ${storyHookStatusOption('active', '진행 중', hook.status)}
-            ${storyHookStatusOption('resolved', '회수 완료', hook.status)}
-            ${storyHookStatusOption('dropped', '폐기', hook.status)}
-          </select>
-        </label>
-        <label>
-          작가 메모
-          <input data-story-hook-note="${escapeHtml(hook.id)}" value="${escapeHtml(hook.note || '')}" placeholder="예: 4화 말미에서 회수" />
-        </label>
-        <button type="button" data-story-hook-save="${escapeHtml(hook.id)}">떡밥 상태 저장</button>
-      </div>
-      <div class="story-hook-actions list-block">
-        <strong>다음 작업</strong>
-        ${hook.next_actions?.length ? `<ul>${hook.next_actions.map(action => `<li>${escapeHtml(action)}</li>`).join('')}</ul>` : '<p class="muted">바로 이어서 집필해도 좋습니다.</p>'}
-      </div>
-    </article>
-  `).join('');
-  node.querySelectorAll('[data-story-hook-save]').forEach(button => {
-    button.addEventListener('click', () => saveStoryHook(button.dataset.storyHookSave));
-  });
-}
-
-function storyHookStatusOption(value, label, current) {
-  return `<option value="${value}" ${value === current ? 'selected' : ''}>${label}</option>`;
-}
-
-async function saveStoryHook(hookId) {
-  const statusNode = document.querySelector(`[data-story-hook-status="${CSS.escape(hookId)}"]`);
-  const noteNode = document.querySelector(`[data-story-hook-note="${CSS.escape(hookId)}"]`);
-  const button = document.querySelector(`[data-story-hook-save="${CSS.escape(hookId)}"]`);
-  if (!statusNode) return;
-  if (button) {
-    button.disabled = true;
-    button.textContent = '저장 중…';
-  }
-  try {
-    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/story-hooks/${encodeURIComponent(hookId)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: statusNode.value, note: noteNode?.value?.trim() || '' }),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
-    workspacePayload.story_hooks = (workspacePayload.story_hooks || []).map(hook => hook.id === hookId ? data.story_hook : hook);
-    renderStoryHooks(workspacePayload.story_hooks);
-    renderNextEpisodeLoop();
-  } catch (error) {
-    if (button) button.textContent = `저장 실패`;
-    console.error(error);
-  }
 }
 
 async function decideOntologyCandidate(candidateId, action) {
@@ -881,19 +802,19 @@ function renderNextEpisodeLoop(result = null) {
   if (!node) return;
   const sorted = [...(workspacePayload?.writings || [])].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
   const previous = sorted[sorted.length - 1];
-    const hooks = (workspacePayload?.story_hooks || [])
-      .filter(hook => !['resolved', 'dropped'].includes(hook.status))
-      .slice(0, 5)
-      .map(hook => hook.title || hook.description)
-      .filter(Boolean);
+  const hooks = (workspacePayload?.story_hooks || [])
+    .filter(hook => !['resolved', 'dropped'].includes(hook.status))
+    .slice(0, 5)
+    .map(hook => hook.title || hook.description)
+    .filter(Boolean);
   node.innerHTML = `
     <div class="next-context-card card">
       <h3>이전 화 요약</h3>
       <p>${previous ? escapeHtml(previous.body).slice(0, 180) : '아직 이전 화가 없습니다.'}</p>
     </div>
     <div class="next-context-card card">
-      <h3>미해결 떡밥</h3>
-      ${hooks.length ? `<ul>${hooks.map(hook => `<li>${escapeHtml(hook)}</li>`).join('')}</ul>` : '<p class="muted">등록된 떡밥이 없습니다.</p>'}
+      <h3>미해결 설정 단서</h3>
+      ${hooks.length ? `<ul>${hooks.map(hook => `<li>${escapeHtml(hook)}</li>`).join('')}</ul>` : '<p class="muted">등록된 설정 단서가 없습니다.</p>'}
     </div>
     <div class="next-context-card card">
       <h3>현재 설정 상태</h3>

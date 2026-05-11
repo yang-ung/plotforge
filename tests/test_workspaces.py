@@ -442,14 +442,34 @@ def test_public_ui_uses_writer_terms_for_writing_board_and_hooks() -> None:
     combined = client.get("/").text + client.get("/static/app.js").text
 
     assert "집필 작업실" in combined
-    assert "떡밥 보드" in combined
-    assert "미해결 떡밥" in combined
+    assert "떡밥 보드" not in combined
+    assert "story-hooks-section" not in combined
+    assert "story-hooks/" not in combined
+    assert "미해결 설정 단서" in combined
     assert "설정 변화 감지" in combined
     assert "모순 검사" in combined
     assert "설정 업데이트 후보" in combined
-    assert "/story-hooks/" in combined
     for technical_label in ["회차 온톨로지 추출", "회차 일관성 점검", "온톨로지 업데이트 후보", "언급 엔티티"]:
         assert technical_label not in combined
+
+
+def test_mobile_writer_layout_prioritizes_manuscript_and_touch_navigation() -> None:
+    client = TestClient(create_app())
+    html = client.get("/").text
+    styles = client.get("/static/styles.css").text
+
+    assert 'name="viewport" content="width=device-width, initial-scale=1.0"' in html
+    assert 'id="story-hooks-section"' not in html
+    assert 'data-scroll-target="story-hooks-section"' not in html
+    assert 'href="#writings-section"' in html
+    assert 'href="#writing-assistant-tools"' in html
+    assert "@media (max-width: 760px)" in styles
+    assert "100dvh" in styles
+    assert ".explorer-writing-list" in styles
+    assert "overflow-x: auto" in styles
+    assert "scroll-snap-type: x proximity" in styles
+    assert "position: sticky" in styles
+    assert "env(safe-area-inset-bottom)" in styles
 
 
 def test_next_episode_loop_creates_draft_from_previous_context_and_persists(tmp_path, monkeypatch) -> None:
@@ -586,7 +606,7 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "그래프 diff" not in combined
     assert "다음 화 작성" in combined
     assert "이전 화 요약" in combined
-    assert "미해결 떡밥" in combined
+    assert "미해결 설정 단서" in combined
     assert "현재 설정 상태" in combined
     assert "이번 화 목표" in combined
     assert "다음 화 초안 생성" in combined
@@ -654,11 +674,13 @@ def test_mobile_ui_has_sticky_quick_navigation_and_touch_safe_layout() -> None:
     styles = client.get("/static/styles.css").text
 
     assert 'class="mobile-quick-nav"' in html
-    assert 'href="#graph-section"' in html
     assert 'href="#writings-section"' in html
+    assert 'href="#writing-assistant-tools"' in html
+    assert 'href="#ontology-candidates-section"' in html
+    assert 'href="#next-episode-section"' in html
     assert 'data-open-workspace-create' in html
-    assert 'href="#market-workflow-section"' in html
     assert '@media (max-width: 640px)' in styles
+    assert '@media (max-width: 760px)' in styles
     assert 'position: sticky' in styles
     assert 'top: 0' in styles
     assert 'scroll-snap-type: x proximity' in styles
@@ -768,7 +790,7 @@ def test_center_writing_stage_is_only_the_manuscript_editor() -> None:
     html = client.get("/").text
     script = client.get("/static/app.js").text
     styles = client.get("/static/styles.css").text
-    writing_section = html.split('<section id="writings-section"', 1)[1].split('<section id="story-hooks-section"', 1)[0]
+    writing_section = html.split('<section id="writings-section"', 1)[1].split('<section id="next-episode-section"', 1)[0]
     render_writings = script.split("function renderWritings", 1)[1].split("function bindWritingActionHandlers", 1)[0]
 
     assert "화별 원고" not in writing_section

@@ -227,32 +227,59 @@ function renderSettingMap(payload) {
   const entities = payload?.entities || [];
   const relations = payload?.relations || [];
   const knowledge = payload?.knowledge_facts || [];
+  const events = payload?.events || [];
   const scenes = payload?.scenes || [];
   const writings = payload?.writings || [];
+  const membershipRelations = relations.filter(isMembershipRelation);
+  const personRelations = relations.filter(relation => !isMembershipRelation(relation));
   const grouped = groupBy(entities, entity => entity.type_label || entity.entity_type || '설정');
   root.innerHTML = `
-    <div class="setting-map-grid">
-      <section class="setting-map-column setting-map-wide" aria-label="핵심 설정">
+    <div class="setting-overview-flow">
+      <section class="setting-flow-section" aria-label="관계와 소속">
         <div class="setting-map-heading">
-          <h3>핵심 설정</h3>
+          <div>
+            <h3>관계와 소속</h3>
+            <p class="muted">누구와 누구의 관계, 누가 어디 소속인지 문장처럼 읽습니다.</p>
+          </div>
+          <span>관계 ${relations.length}개</span>
+        </div>
+        <div class="setting-relation-list">
+          ${membershipRelations.length ? `<div class="setting-subtitle">누가 어디 소속</div>${membershipRelations.map(renderSettingRelationCard).join('')}` : ''}
+          ${personRelations.length ? `<div class="setting-subtitle">누구와 누구</div>${personRelations.map(renderSettingRelationCard).join('')}` : ''}
+          ${relations.length ? '' : '<div class="ghost-card">등록된 관계가 없습니다.</div>'}
+        </div>
+      </section>
+      <section class="setting-flow-section" aria-label="사건과 장면 연결">
+        <div class="setting-map-heading">
+          <div>
+            <h3>사건과 장면 연결</h3>
+            <p class="muted">누구와 누구의 이벤트가 어디서 일어났고 어떤 장면으로 이어지는지 봅니다.</p>
+          </div>
+          <span>${events.length}사건 · ${scenes.length}장면</span>
+        </div>
+        <div class="setting-event-list">
+          ${events.length ? events.map(event => renderSettingEventCard(event, scenes)).join('') : '<div class="ghost-card">등록된 사건이 없습니다.</div>'}
+          ${scenes.length ? [...scenes].sort((a, b) => (a.chapter || 0) - (b.chapter || 0)).map(scene => renderSettingSceneCard(scene, writings)).join('') : ''}
+        </div>
+      </section>
+      <section class="setting-flow-section" aria-label="설정 목록">
+        <div class="setting-map-heading">
+          <div>
+            <h3>설정 목록</h3>
+            <p class="muted">인물·세력·장소를 한 줄 흐름으로 훑습니다.</p>
+          </div>
           <span>${entities.length}개</span>
         </div>
         <div class="setting-entity-groups">
           ${Object.entries(grouped).map(([label, items]) => renderSettingEntityGroup(label, items, relations, writings)).join('')}
         </div>
       </section>
-      <section class="setting-map-column" aria-label="관계 흐름">
+      <section class="setting-flow-section" aria-label="지식과 비밀">
         <div class="setting-map-heading">
-          <h3>관계 흐름</h3>
-          <span>${relations.length}개</span>
-        </div>
-        <div class="setting-relation-list">
-          ${relations.length ? relations.map(renderSettingRelationCard).join('') : '<div class="ghost-card">등록된 관계가 없습니다.</div>'}
-        </div>
-      </section>
-      <section class="setting-map-column" aria-label="누가 무엇을 알고 있나">
-        <div class="setting-map-heading">
-          <h3>누가 무엇을 알고 있나</h3>
+          <div>
+            <h3>지식과 비밀</h3>
+            <p class="muted">누가 무엇을 알고 있는지, 언제부터 유효한지 확인합니다.</p>
+          </div>
           <span>${knowledge.length}개</span>
         </div>
         <div class="setting-knowledge-list">
@@ -260,16 +287,11 @@ function renderSettingMap(payload) {
         </div>
       </section>
     </div>
-    <section class="setting-timeline-board" aria-label="작품 시간 흐름">
-      <div class="setting-map-heading">
-        <h3>작품 시간 흐름</h3>
-        <span>${scenes.length}장면 · ${writings.length}화</span>
-      </div>
-      <div class="setting-timeline-strip">
-        ${scenes.length ? [...scenes].sort((a, b) => (a.chapter || 0) - (b.chapter || 0)).map(scene => renderSettingSceneCard(scene, writings)).join('') : '<div class="ghost-card">등록된 장면이 없습니다.</div>'}
-      </div>
-    </section>
   `;
+}
+
+function isMembershipRelation(relation) {
+  return ['member_of', 'belongs_to', 'affiliated_with', 'located_in'].includes(relation.predicate);
 }
 
 function groupBy(items, getter) {
@@ -302,13 +324,15 @@ function renderSettingEntityCard(entity, relations, writings) {
     entity.region ? `지역: ${entity.region}` : '',
   ].filter(Boolean);
   return `
-    <article class="setting-entity-card">
+    <article class="setting-entity-card setting-list-row">
       <div class="setting-card-topline">
         <span class="badge">${escapeHtml(entity.type_label || entity.entity_type || '설정')}</span>
         <span class="muted">연결 ${connected.length} · 등장 ${appearances.length}화</span>
       </div>
-      <h4>${escapeHtml(entity.name)}</h4>
-      <p>${escapeHtml(entity.summary || '')}</p>
+      <div class="setting-row-main">
+        <h4>${escapeHtml(entity.name)}</h4>
+        <p>${escapeHtml(entity.summary || '')}</p>
+      </div>
       ${importantAttrs.length ? `<div class="setting-chip-row">${importantAttrs.map(item => `<span>${escapeHtml(item)}</span>`).join('')}</div>` : ''}
       ${connected.length ? `<ul class="setting-mini-relations">${connected.slice(0, 3).map(relation => `<li>${escapeHtml(relation.subject_name)} → ${escapeHtml(relation.predicate_label || predicateLabel(relation.predicate))} → ${escapeHtml(relation.object_name)}</li>`).join('')}</ul>` : ''}
     </article>
@@ -316,41 +340,63 @@ function renderSettingEntityCard(entity, relations, writings) {
 }
 
 function renderSettingRelationCard(relation) {
-  const intensity = relation.intensity !== null && relation.intensity !== undefined ? ` · 강도 ${relation.intensity}` : '';
+  const intensity = relation.intensity !== null && relation.intensity !== undefined ? `강도 ${relation.intensity}` : '';
+  const meta = [relation.visibility_label || relation.visibility || '범위 미정', spanLabel(relation.span), intensity].filter(Boolean);
   return `
-    <article class="setting-relation-card">
-      <div class="relation-flow-line">
+    <article class="setting-relation-card setting-relationship-row">
+      <div class="setting-relation-sentence">
         <strong>${escapeHtml(relation.subject_name)}</strong>
         <span>${escapeHtml(relation.predicate_label || predicateLabel(relation.predicate))}</span>
         <strong>${escapeHtml(relation.object_name)}</strong>
       </div>
-      <p class="muted">${escapeHtml(relation.visibility_label || relation.visibility || '범위 미정')} · ${escapeHtml(spanLabel(relation.span))}${escapeHtml(intensity)}</p>
+      <p class="muted">${escapeHtml(meta.join(' · '))}</p>
+    </article>
+  `;
+}
+
+function renderSettingEventCard(event, scenes) {
+  const linkedStoryItems = scenes.filter(scene => (event.consequence_ids || []).includes(`scene:${scene.id}`));
+  const participants = event.participant_names?.length ? event.participant_names.join(' · ') : '등장 인물 미정';
+  return `
+    <article class="setting-event-card setting-event-row">
+      <div class="setting-card-topline">
+        <span class="badge">${event.chapter}장 사건</span>
+        <span class="muted">${escapeHtml(event.location_name || '장소 미정')}</span>
+      </div>
+      <h4>${escapeHtml(event.name)}</h4>
+      <p><strong>${escapeHtml(participants)}</strong> 사이에서 발생</p>
+      ${linkedStoryItems.length ? `<p class="muted">이어지는 장면: ${linkedStoryItems.map(scene => `${scene.chapter}장 ${scene.goal}`).map(escapeHtml).join(' · ')}</p>` : ''}
     </article>
   `;
 }
 
 function renderSettingKnowledgeCard(fact) {
   return `
-    <article class="setting-knowledge-card">
+    <article class="setting-knowledge-card setting-list-row">
       <div class="setting-card-topline">
         <span class="badge">${escapeHtml(fact.knower_name || displayNameForEntity(fact.knower_id))}</span>
         <span class="muted">확신도 ${fact.certainty ?? '-'}</span>
       </div>
-      <h4>${escapeHtml(fact.fact)}</h4>
-      <p class="muted">출처: ${escapeHtml(sourceLabel(fact.source || '미상'))} · ${escapeHtml(spanLabel(fact.span))}</p>
+      <div class="setting-row-main">
+        <h4>${escapeHtml(fact.fact)}</h4>
+        <p class="muted">출처: ${escapeHtml(sourceLabel(fact.source || '미상'))} · ${escapeHtml(spanLabel(fact.span))}</p>
+      </div>
     </article>
   `;
 }
 
 function renderSettingSceneCard(scene, writings) {
   const writing = writings.find(item => item.scene_id === scene.id || item.chapter === scene.chapter);
+  const participants = scene.participant_names?.length ? scene.participant_names.join(' · ') : '등장 인물 미정';
   return `
-    <article class="setting-scene-card">
-      <span class="badge">${scene.chapter}장${writing ? ` · ${writing.episode}화` : ''}</span>
+    <article class="setting-scene-card setting-event-row">
+      <div class="setting-card-topline">
+        <span class="badge">${scene.chapter}장${writing ? ` · ${writing.episode}화` : ''}</span>
+        <span class="muted">${escapeHtml(scene.location_name || '장소 미정')}</span>
+      </div>
       <h4>${escapeHtml(scene.goal)}</h4>
-      <p>${escapeHtml(scene.conflict || '')}</p>
-      <p class="muted">시점 ${escapeHtml(scene.pov_name || '미정')} · 장소 ${escapeHtml(scene.location_name || '미정')}</p>
-      ${scene.participant_names?.length ? `<p class="muted">등장: ${scene.participant_names.map(escapeHtml).join(', ')}</p>` : ''}
+      <p><strong>${escapeHtml(participants)}</strong> · ${escapeHtml(scene.conflict || '')}</p>
+      <p class="muted">시점 ${escapeHtml(scene.pov_name || '미정')}</p>
       ${scene.validation_issues?.length ? `<span class="warning-pill">검증 이슈 ${scene.validation_issues.length}</span>` : ''}
     </article>
   `;

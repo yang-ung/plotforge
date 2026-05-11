@@ -575,10 +575,12 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "회차 선택" not in combined
     assert "선택 회차" not in combined
     assert "설정 관계 한눈에" in html
-    assert "핵심 설정" in combined
-    assert "관계 흐름" in combined
-    assert "누가 무엇을 알고 있나" in combined
-    assert "작품 시간 흐름" in combined
+    assert "관계와 소속" in combined
+    assert "사건과 장면 연결" in combined
+    assert "설정 목록" in combined
+    assert "지식과 비밀" in combined
+    assert "누구와 누구" in combined
+    assert "누가 어디 소속" in combined
     assert "그래프 캔버스" not in html
     assert "노드 상세" not in html
     assert "그래프 필터" not in html
@@ -690,8 +692,13 @@ def test_mobile_ui_has_sticky_quick_navigation_and_touch_safe_layout() -> None:
     assert 'safe-area-inset-bottom' in styles
     assert 'overflow-x: auto' in styles
     assert 'renderSettingMap' in script
-    assert 'setting-map-grid' in styles
-    assert 'grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr))' in styles
+    assert 'setting-overview-flow' in script
+    assert 'setting-relationship-row' in script
+    assert 'setting-event-row' in script
+    assert 'setting-map-grid' not in script
+    assert 'setting-map-grid' not in styles
+    assert 'setting-map-column' not in styles
+    assert 'setting-entity-list { display: grid; grid-template-columns' not in styles
     assert '.setting-map-panel {\n  overflow: visible;' in styles
     assert 'setting-relation-card' in script
     assert 'setting-knowledge-card' in script

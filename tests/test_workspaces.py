@@ -784,6 +784,53 @@ def test_writing_editor_keeps_support_panels_on_right_assistant_rail() -> None:
     assert "중앙 원고에는 제목·본문·저장만 남기고" in combined
 
 
+def test_dense_support_panels_are_collapsible_and_scroll_bounded() -> None:
+    client = TestClient(create_app())
+
+    script = client.get("/static/app.js").text
+    styles = client.get("/static/styles.css").text
+
+    assistant_block = script.split("function renderEpisodeSupportCard", 1)[1].split("function renderWritingAssistant", 1)[0]
+
+    assert "assistant-tool-details" in assistant_block
+    assert '<summary>AI 수정</summary>' in assistant_block
+    assert '<summary>모순 검사</summary>' in assistant_block
+    assert '<summary>설정 변화 감지</summary>' in assistant_block
+    assert '<summary>설정 하이라이트 미리보기</summary>' in assistant_block
+    assert '<summary>이 화의 설정 변화</summary>' in assistant_block
+    assert ".assistant-tool-details:not([open])" in styles
+    assert ".compact-assistant-stack { max-height: 280px; overflow: auto; }" in styles
+    assert ".assistant-tool-card .manuscript { max-height: 180px; overflow: auto; }" in styles
+    assert ".assistant-tool-card .change-list" in styles
+
+
+def test_long_result_sections_are_scroll_bounded_instead_of_stretching_panels() -> None:
+    client = TestClient(create_app())
+
+    styles = client.get("/static/styles.css").text
+
+    assert ".stack { display: grid; gap: 12px; align-items: start; align-content: start; }" in styles
+    for selector in [
+        "#workspace-design-result",
+        "#workspace-chat-result",
+        "#ontology-agent-result",
+        "#generator-result",
+        "#workflow-result",
+        "#market-workflow-result",
+        "#next-episode-loop",
+        "#analysis-result",
+    ]:
+        assert selector in styles
+    assert "max-height: min(58vh, 640px)" in styles
+    assert "#ontology-candidates" in styles
+    assert "max-height: min(62vh, 720px)" in styles
+    assert ".graph-panel" in styles
+    assert "min-height: min(80vh, 920px)" in styles
+    assert "max-height: min(86vh, 980px)" in styles
+    assert ".next-episode-grid .next-context-card p," in styles
+    assert "max-height: 120px; overflow: auto" in styles
+
+
 def test_center_writing_stage_is_only_the_manuscript_editor() -> None:
     client = TestClient(create_app())
 

@@ -931,13 +931,10 @@ function renderEpisodeSupportCard(writing) {
         <span>관계 ${writing.impact?.relation_changes?.length || 0}</span>
         <span>지식 ${writing.impact?.knowledge_changes?.length || 0}</span>
       </div>
-      <div class="paragraph-editor-card assistant-tool-card">
-        <div class="section-head compact-section-head">
-          <div>
-            <h4>AI 수정</h4>
-            <p class="muted">원고 전체와 현재 설정을 함께 전달해 흐름 구성, 원고 작성, 설정 변화 확인을 나누어 검토합니다.</p>
-          </div>
-        </div>
+      <details class="paragraph-editor-card assistant-tool-card assistant-tool-details">
+        <summary>AI 수정</summary>
+        <div class="tool-detail-body">
+        <p class="muted">원고 전체와 현재 설정을 함께 전달해 흐름 구성, 원고 작성, 설정 변화 확인을 나누어 검토합니다.</p>
         <label>
           수정 지시
           <textarea id="paragraph-instruction-${escapeHtml(writing.id)}" rows="4" placeholder="예: 시온의 동요를 더 선명하게 하고, 새 설정 변화가 있으면 후보로 분리"></textarea>
@@ -953,26 +950,22 @@ function renderEpisodeSupportCard(writing) {
           <button type="button" class="secondary-button" data-paragraph-cancel-id="${escapeHtml(writing.id)}">취소</button>
         </div>
         <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">수정 지시를 입력하면 원고 전체와 현재 설정을 기준으로 변경안을 만듭니다.</div>
-      </div>
-      <div class="paragraph-editor-card assistant-tool-card">
-        <div class="section-head compact-section-head">
-          <div>
-            <h4>모순 검사</h4>
-            <p class="muted">장면 연결·시간 흐름·설정 후보 처리 상태를 점검하고 다음 집필 작업을 제안합니다.</p>
-          </div>
         </div>
+      </details>
+      <details class="paragraph-editor-card assistant-tool-card assistant-tool-details">
+        <summary>모순 검사</summary>
+        <div class="tool-detail-body">
+        <p class="muted">장면 연결·시간 흐름·설정 후보 처리 상태를 점검하고 다음 집필 작업을 제안합니다.</p>
         <div class="writing-actions">
           <button type="button" data-consistency-check-id="${escapeHtml(writing.id)}">모순 검사 실행</button>
         </div>
         <div id="consistency-check-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 저장/설정 감지 전후에 누르면 현재 화의 흐름과 설정 충돌을 빠르게 확인합니다.</div>
-      </div>
-      <div class="paragraph-editor-card assistant-tool-card">
-        <div class="section-head compact-section-head">
-          <div>
-            <h4>설정 변화 감지</h4>
-            <p class="muted">이 화 원고에서 새로 생긴 인물·관계·비밀·상태 변화를 찾아, 작가가 승인할 후보만 분리합니다.</p>
-          </div>
         </div>
+      </details>
+      <details class="paragraph-editor-card assistant-tool-card assistant-tool-details">
+        <summary>설정 변화 감지</summary>
+        <div class="tool-detail-body">
+        <p class="muted">이 화 원고에서 새로 생긴 인물·관계·비밀·상태 변화를 찾아, 작가가 승인할 후보만 분리합니다.</p>
         <label>
           감지 지시
           <textarea id="ontology-extract-instruction-${escapeHtml(writing.id)}" rows="3" placeholder="예: 신규 인물·관계·지식·상태 변화와 모순만 후보로 분리"></textarea>
@@ -986,16 +979,19 @@ function renderEpisodeSupportCard(writing) {
           <button type="button" data-ontology-extract-id="${escapeHtml(writing.id)}">설정 변화 감지</button>
         </div>
         <div id="ontology-extract-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 입력/수정 후 누르면 승인 가능한 설정 업데이트 후보로 분리합니다.</div>
-      </div>
-      <details class="manuscript-preview">
-        <summary>설정 하이라이트 미리보기</summary>
-        <div class="prose-block manuscript">${highlightOntologyText(writing.body, writing.impact)}</div>
+        </div>
       </details>
-      <div class="assistant-tool-card">
-        <strong>이 화의 설정 변화</strong>
+      <details class="manuscript-preview assistant-tool-card assistant-tool-details">
+        <summary>설정 하이라이트 미리보기</summary>
+        <div class="tool-detail-body"><div class="prose-block manuscript">${highlightOntologyText(writing.body, writing.impact)}</div></div>
+      </details>
+      <details class="assistant-tool-card assistant-tool-details">
+        <summary>이 화의 설정 변화</summary>
+        <div class="tool-detail-body">
         ${changes.length ? `<div class="change-list">${changes.map(renderOntologyChange).join('')}</div>` : '<p class="muted">명시 변화 없음</p>'}
         ${renderImpact(writing.impact)}
-      </div>
+        </div>
+      </details>
     </div>
   `;
 }

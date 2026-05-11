@@ -13,7 +13,7 @@
           <p class="eyebrow">장편 작가를 위한 집필 IDE</p>
           <h1>{{ project_name }}</h1>
         </div>
-        <div class="ide-command-hint">⌘K 집필 명령 · ⌘P 화 이동 · 집필에 집중</div>
+
       </header>
 
       <aside class="ide-activity-bar" aria-label="작가 도구 바">
@@ -46,10 +46,7 @@
           <button class="main-tab" data-tab-target="analysis" type="button" aria-selected="false">변화 분석</button>
           <span class="tab-hint">선택한 탭만 표시</span>
         </nav>
-        <div class="explorer-mini-card">
-          <strong>오늘의 작업 큐</strong>
-          <span>미승인 설정 · 모순 경고 · 다음 집필 단서를 집필 화면에서 바로 확인</span>
-        </div>
+
       </aside>
 
       <section class="ide-editor-stage" aria-label="집필 편집 영역">
@@ -353,19 +350,9 @@
         <div class="panel-resize-handle assistant-resize-handle" data-resize-handle="assistant" aria-label="작가 보조 패널 너비 조절"></div>
         <div class="assistant-head">
           <span>작가 보조 패널</span>
-          <strong>Focus</strong>
-        </div>
-        <div class="assistant-card">
-          <b>Codex 연결 상태</b>
-          <p id="assistant-codex-copy" class="muted">AI 집필 탭에서 실시간 연결 상태를 확인합니다.</p>
-        </div>
-        <div class="assistant-card">
-          <b>오늘의 작업 큐</b>
-          <p class="muted">중앙 원고에는 제목·본문·저장만 남기고, 모순 검사와 설정 변화 감지는 오른쪽에서 처리합니다.</p>
         </div>
         <div id="writing-assistant-tools" class="assistant-card writing-assistant-tools">
           <b>선택한 화 보조 도구</b>
-          <p class="muted">원고를 선택하면 이 화의 장면, 검증 이슈, 설정 변화를 여기에 정리합니다.</p>
         </div>
         <div class="assistant-card">
           <b>장면</b>
@@ -374,10 +361,6 @@
         <div class="assistant-card">
           <b>검증 이슈</b>
           <div id="assistant-issues" class="stack compact-assistant-stack"></div>
-        </div>
-        <div class="assistant-card">
-          <b>집필에 집중</b>
-          <p class="muted">중앙 원고를 가장 넓게 두고 보조 정보는 오른쪽 레일로 정리했습니다.</p>
         </div>
       </aside>
 

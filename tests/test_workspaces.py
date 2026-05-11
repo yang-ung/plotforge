@@ -616,11 +616,9 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "선택 문단 AI 수정" not in combined
     assert "문단 번호" not in combined
     assert "설정 변화 감지" in combined
-    assert "작가가 승인할 후보만 분리" in combined
     assert "추출된 회차 후보" in combined
     assert "충돌/확인 필요" in combined
     assert "모순 검사" in combined
-    assert "장면 연결·시간 흐름·설정 후보 처리 상태를 점검" in combined
     assert "모순 검사 실행" in combined
     assert "renderWritingConsistencyResult" in script
     assert "handleWritingConsistencyCheck" in script
@@ -711,9 +709,11 @@ def test_writer_ide_shell_frames_the_app_like_a_focused_writing_editor() -> None
     assert 'data-resize-handle="explorer"' in html
     assert 'data-resize-handle="assistant"' in html
     assert "작가 보조 패널" in combined
-    assert "오늘의 작업 큐" in combined
-    assert "Codex 연결 상태" in combined
-    assert "집필에 집중" in combined
+    assert "오늘의 작업 큐" not in combined
+    assert "Codex 연결 상태" not in combined
+    assert "집필에 집중" not in combined
+    assert "Focus" not in combined
+    assert "AI 집필 탭에서 실시간 연결 상태" not in combined
     assert "main-tab-nav" in combined
     assert "--explorer-width" in styles
     assert "--assistant-width" in styles
@@ -781,7 +781,8 @@ def test_writing_editor_keeps_support_panels_on_right_assistant_rail() -> None:
     assert "data-ontology-extract-id" not in script.split("function renderEpisodeCard", 1)[1].split("function renderWritingAssistant", 1)[0]
     assert 'id="scenes"' not in html.split('<section id="writings-section"', 1)[1].split('<aside class="ide-assistant-rail"', 1)[0]
     assert 'id="issues"' not in html.split('<section id="writings-section"', 1)[1].split('<aside class="ide-assistant-rail"', 1)[0]
-    assert "중앙 원고에는 제목·본문·저장만 남기고" in combined
+    assert "중앙 원고에는 제목·본문·저장만 남기고" not in combined
+    assert "원고를 선택하면 이 화의 장면" not in combined
 
 
 def test_dense_support_panels_are_collapsible_and_scroll_bounded() -> None:

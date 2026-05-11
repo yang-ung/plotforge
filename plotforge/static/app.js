@@ -912,7 +912,6 @@ function renderWritingAssistant(writing) {
   if (!writing) {
     target.innerHTML = `
       <b>선택한 화 보조 도구</b>
-      <p class="muted">원고를 선택하면 이 화의 장면, 검증 이슈, 설정 변화를 여기에 정리합니다.</p>
     `;
     return;
   }
@@ -934,7 +933,6 @@ function renderEpisodeSupportCard(writing) {
       <details class="paragraph-editor-card assistant-tool-card assistant-tool-details">
         <summary>AI 수정</summary>
         <div class="tool-detail-body">
-        <p class="muted">원고 전체와 현재 설정을 함께 전달해 흐름 구성, 원고 작성, 설정 변화 확인을 나누어 검토합니다.</p>
         <label>
           수정 지시
           <textarea id="paragraph-instruction-${escapeHtml(writing.id)}" rows="4" placeholder="예: 시온의 동요를 더 선명하게 하고, 새 설정 변화가 있으면 후보로 분리"></textarea>
@@ -955,7 +953,6 @@ function renderEpisodeSupportCard(writing) {
       <details class="paragraph-editor-card assistant-tool-card assistant-tool-details">
         <summary>모순 검사</summary>
         <div class="tool-detail-body">
-        <p class="muted">장면 연결·시간 흐름·설정 후보 처리 상태를 점검하고 다음 집필 작업을 제안합니다.</p>
         <div class="writing-actions">
           <button type="button" data-consistency-check-id="${escapeHtml(writing.id)}">모순 검사 실행</button>
         </div>
@@ -965,7 +962,6 @@ function renderEpisodeSupportCard(writing) {
       <details class="paragraph-editor-card assistant-tool-card assistant-tool-details">
         <summary>설정 변화 감지</summary>
         <div class="tool-detail-body">
-        <p class="muted">이 화 원고에서 새로 생긴 인물·관계·비밀·상태 변화를 찾아, 작가가 승인할 후보만 분리합니다.</p>
         <label>
           감지 지시
           <textarea id="ontology-extract-instruction-${escapeHtml(writing.id)}" rows="3" placeholder="예: 신규 인물·관계·지식·상태 변화와 모순만 후보로 분리"></textarea>

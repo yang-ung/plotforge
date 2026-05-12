@@ -617,12 +617,18 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "승인" in combined
     assert "반려" in combined
     assert "그래프 diff" not in combined
-    assert "다음 화 작성" in combined
-    assert "이전 화 요약" in combined
+    assert "현재 화 작성" in combined
+    assert "현재 화 원고" in combined
     assert "미해결 설정 단서" in combined
     assert "현재 설정 상태" in combined
     assert "이번 화 목표" in combined
-    assert "다음 화 초안 생성" in combined
+    assert "현재 화 이어쓰기" in combined
+    assert "다음 화 작성" not in combined
+    assert "다음 화 초안 생성" not in combined
+    assert "streamAgentProgress" in script
+    assert "typewriterText" in script
+    assert "streaming-text" in combined
+    assert "agent-progress-card" in combined
     assert "설정 추가 AI Agent" in combined
     assert "전체 설정과 대화 기록을 함께 전달" in combined
     assert "AI 수정" in combined

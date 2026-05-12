@@ -325,6 +325,34 @@ button:disabled { opacity: 0.65; cursor: progress; }
   background: rgba(34,211,238,0.07);
   border-color: rgba(34,211,238,0.22);
 }
+.agent-progress-card {
+  border-color: rgba(34,211,238,0.26);
+  background: linear-gradient(135deg, rgba(34,211,238,0.10), rgba(113,112,255,0.08));
+}
+.agent-progress-card p { margin: 6px 0 10px; }
+.agent-progress-dots { display: flex; gap: 5px; }
+.agent-progress-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent-2);
+  animation: agent-pulse 1s infinite ease-in-out;
+}
+.agent-progress-dots span:nth-child(2) { animation-delay: .15s; }
+.agent-progress-dots span:nth-child(3) { animation-delay: .3s; }
+.streaming-text::after {
+  content: '▌';
+  color: var(--accent-2);
+  animation: stream-caret .8s infinite;
+}
+@keyframes agent-pulse {
+  0%, 80%, 100% { opacity: .35; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+@keyframes stream-caret {
+  0%, 45% { opacity: 1; }
+  46%, 100% { opacity: 0; }
+}
 
 .setting-map-panel {
   overflow: visible;

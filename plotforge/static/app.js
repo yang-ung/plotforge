@@ -1150,11 +1150,58 @@ function syncGraphToWriting(writing) {
   graphViewState.chapter = Number(writing.chapter ?? writing.episode ?? graphViewState.chapter ?? 0);
 }
 
-function renderNextEpisodeLoop(result = null) {
+function typewriterText(node, text, { speed = 12 } = {}) {
+  if (!node) return Promise.resolve();
+  const fullText = String(text || '');
+  node.textContent = '';
+  node.classList.add('streaming-text');
+  return new Promise(resolve => {
+    let index = 0;
+    const writeNext = () => {
+      const chunk = fullText.slice(index, index + 3);
+      node.textContent += chunk;
+      index += chunk.length;
+      if (index >= fullText.length) {
+        node.classList.remove('streaming-text');
+        resolve();
+        return;
+      }
+      window.setTimeout(writeNext, speed);
+    };
+    writeNext();
+  });
+}
+
+function streamAgentProgress(container, steps, { title = 'Agent가 작업 중입니다' } = {}) {
+  if (!container) return () => {};
+  const card = document.createElement('div');
+  card.className = 'card agent-progress-card';
+  card.innerHTML = `
+    <strong>${escapeHtml(title)}</strong>
+    <p class="muted" data-agent-progress-text></p>
+    <div class="agent-progress-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+  `;
+  container.insertAdjacentElement('afterbegin', card);
+  const textNode = card.querySelector('[data-agent-progress-text]');
+  const progressSteps = steps?.length ? steps : ['요청을 정리하는 중입니다…', '작품 맥락을 읽는 중입니다…', '답변을 쓰는 중입니다…'];
+  let index = 0;
+  textNode.textContent = progressSteps[index];
+  const timer = window.setInterval(() => {
+    index = Math.min(index + 1, progressSteps.length - 1);
+    textNode.textContent = progressSteps[index];
+  }, 1100);
+  return ({ remove = true, doneText = '완료되었습니다.' } = {}) => {
+    window.clearInterval(timer);
+    textNode.textContent = doneText;
+    if (remove) card.remove();
+  };
+}
+
+function renderNextEpisodeLoop(result = null, options = {}) {
   const node = document.getElementById('next-episode-loop');
   if (!node) return;
   const sorted = [...(workspacePayload?.writings || [])].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
-  const previous = sorted[sorted.length - 1];
+  const current = sorted.find(item => item.id === selectedWritingId) || sorted[sorted.length - 1];
   const hooks = (workspacePayload?.story_hooks || [])
     .filter(hook => !['resolved', 'dropped'].includes(hook.status))
     .slice(0, 5)
@@ -1162,8 +1209,8 @@ function renderNextEpisodeLoop(result = null) {
     .filter(Boolean);
   node.innerHTML = `
     <div class="next-context-card card">
-      <h3>이전 화 요약</h3>
-      <p>${previous ? escapeHtml(previous.body).slice(0, 180) : '아직 이전 화가 없습니다.'}</p>
+      <h3>현재 화 원고</h3>
+      <p>${current ? escapeHtml(current.body).slice(0, 180) : '아직 선택한 원고가 없습니다.'}</p>
     </div>
     <div class="next-context-card card">
       <h3>미해결 설정 단서</h3>
@@ -1173,19 +1220,20 @@ function renderNextEpisodeLoop(result = null) {
       <h3>현재 설정 상태</h3>
       <p>설정 ${workspacePayload?.summary?.entity_count || 0}개 · 관계 ${workspacePayload?.summary?.relation_count || 0}개 · 지식 ${workspacePayload?.summary?.knowledge_count || 0}개</p>
     </div>
-    ${result ? renderNextEpisodeResult(result) : ''}
+    ${result ? renderNextEpisodeResult(result, options) : ''}
   `;
 }
 
-function renderNextEpisodeResult(result) {
+function renderNextEpisodeResult(result, { stream = false } = {}) {
   const context = result.loop_context || {};
   const writing = result.writing || {};
+  const body = stream ? '' : escapeHtml(writing.body || '');
   return `
     <div class="next-result-card card success-border">
-      <h3>다음 화 초안 저장 완료</h3>
-      <p class="muted">${escapeHtml(context.previous_episode || '-')}화 이후 · ${escapeHtml(context.tone || '')}</p>
+      <h3>현재 화 원고 저장 완료</h3>
+      <p class="muted">${escapeHtml(context.previous_episode || '-')}화 맥락 · ${escapeHtml(context.tone || '')}</p>
       <h4>${escapeHtml(writing.title || '')}</h4>
-      <pre>${escapeHtml(writing.body || '')}</pre>
+      <pre data-stream-target="current-writing">${body}</pre>
       <div class="list-block"><strong>설정 초점</strong>${context.ontology_focus?.length ? `<ul>${context.ontology_focus.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : '<p class="muted">초점 없음</p>'}</div>
     </div>
   `;
@@ -1200,8 +1248,12 @@ async function handleNextEpisode(event) {
     tone: document.getElementById('next-episode-tone').value.trim() || '장편 연재 톤',
   };
   button.disabled = true;
-  button.textContent = '초안 생성 중…';
-  resultNode.insertAdjacentHTML('afterbegin', '<div class="card">이전 화와 현재 설정을 묶어 다음 화를 작성 중입니다…</div>');
+  button.textContent = '현재 화 작성 중…';
+  const stopProgress = streamAgentProgress(resultNode, [
+    '현재 화 원고와 설정 단서를 읽는 중입니다…',
+    '이어질 장면의 목표와 톤을 맞추는 중입니다…',
+    '원고를 작성하고 저장 준비 중입니다…',
+  ], { title: '집필 Agent가 현재 화를 쓰고 있습니다' });
   try {
     const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/next-episode`, {
       method: 'POST',
@@ -1211,13 +1263,16 @@ async function handleNextEpisode(event) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
     selectedWritingId = data.writing.id;
+    stopProgress();
     await loadWorkspace(activeWorkspaceId);
-    renderNextEpisodeLoop(data);
+    renderNextEpisodeLoop(data, { stream: true });
+    await typewriterText(document.querySelector('[data-stream-target="current-writing"]'), data.writing.body || '', { speed: 8 });
   } catch (error) {
-    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">다음 화 작성 실패: ${escapeHtml(String(error))}</div>`);
+    stopProgress();
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">현재 화 작성 실패: ${escapeHtml(String(error))}</div>`);
   } finally {
     button.disabled = false;
-    button.textContent = '다음 화 초안 생성';
+    button.textContent = '현재 화 이어쓰기';
   }
 }
 
@@ -1706,7 +1761,7 @@ async function applyWorkspaceBlueprint(blueprint) {
 }
 
 
-function renderWorkspaceChatResult(payload, userPrompt) {
+function renderWorkspaceChatResult(payload, userPrompt, { stream = false } = {}) {
   const resultNode = document.getElementById('workspace-chat-result');
   workspaceChatHistory.push({ role: 'user', content: userPrompt });
   workspaceChatHistory.push({ role: 'assistant', content: payload.answer });
@@ -1715,7 +1770,7 @@ function renderWorkspaceChatResult(payload, userPrompt) {
     <div class="chat-message user-message"><strong>사용자</strong><p>${escapeHtml(userPrompt)}</p></div>
     <div class="chat-message assistant-message">
       <strong>AI 피드백</strong>
-      <p>${escapeHtml(payload.answer)}</p>
+      <p data-stream-target="workspace-chat-answer">${stream ? '' : escapeHtml(payload.answer)}</p>
       <div class="list-block"><strong>추가 후보</strong>${payload.proposed_additions?.length ? `<ul>${payload.proposed_additions.map(item => `<li>${escapeHtml(item.kind)} · ${escapeHtml(item.target)} — ${escapeHtml(item.detail)}</li>`).join('')}</ul>` : '<p class="muted">추가 후보 없음</p>'}</div>
       <div class="list-block"><strong>다음 질문</strong>${payload.follow_up_questions?.length ? `<ul>${payload.follow_up_questions.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul>` : '<p class="muted">제안 질문 없음</p>'}</div>
     </div>
@@ -1739,14 +1794,21 @@ async function handleWorkspaceChat(event) {
   };
   button.disabled = true;
   button.textContent = '답변 생성 중…';
-  resultNode.insertAdjacentHTML('afterbegin', '<div class="card">이전 생성 결과와 현재 워크스페이스를 같이 읽고 답변 중입니다…</div>');
+  const stopProgress = streamAgentProgress(resultNode, [
+    '요청과 최근 대화를 읽는 중입니다…',
+    '현재 워크스페이스 설정을 함께 확인하는 중입니다…',
+    '답변을 작성하는 중입니다…',
+  ], { title: 'Agent가 답변을 준비하고 있습니다' });
   try {
     const response = await fetch('/api/ai/workspaces/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
-    renderWorkspaceChatResult(data, prompt);
+    stopProgress();
+    renderWorkspaceChatResult(data, prompt, { stream: true });
+    await typewriterText(document.querySelector('[data-stream-target="workspace-chat-answer"]'), data.answer || '');
     document.getElementById('workspace-chat-prompt').value = '';
   } catch (error) {
+    stopProgress();
     resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">피드백/Q&A 실패: ${escapeHtml(String(error))}</div>`);
   } finally {
     button.disabled = false;
@@ -1754,7 +1816,7 @@ async function handleWorkspaceChat(event) {
   }
 }
 
-function renderOntologyAgentResult(payload, userPrompt) {
+function renderOntologyAgentResult(payload, userPrompt, { stream = false } = {}) {
   const resultNode = document.getElementById('ontology-agent-result');
   ontologyAgentHistory = payload.conversation_history || [
     ...ontologyAgentHistory,
@@ -1766,7 +1828,7 @@ function renderOntologyAgentResult(payload, userPrompt) {
     <div class="chat-message user-message"><strong>사용자</strong><p>${escapeHtml(userPrompt)}</p></div>
     <div class="chat-message assistant-message">
       <strong>설정 Agent</strong>
-      <p>${escapeHtml(payload.answer)}</p>
+      <p data-stream-target="ontology-agent-answer">${stream ? '' : escapeHtml(payload.answer)}</p>
       <div class="sequence-strip compact-sequence">${(payload.workflow || []).map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
       <div class="list-block"><strong>추출된 업데이트 후보</strong>${payload.extracted_candidates?.length ? `<ul>${payload.extracted_candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추출 후보 없음</p>'}</div>
     </div>
@@ -1794,13 +1856,21 @@ async function handleOntologyAgentChat(event) {
   button.disabled = true;
   button.textContent = '설정 분석 중…';
   document.getElementById('ontology-agent-meta').textContent = '전체 설정을 전달하고 후보를 분리 중입니다…';
+  const stopProgress = streamAgentProgress(resultNode, [
+    '전체 설정과 최근 대화를 묶는 중입니다…',
+    '관계·사건·지식 흐름을 확인하는 중입니다…',
+    '답변과 설정 업데이트 후보를 나누는 중입니다…',
+  ], { title: '설정 Agent가 작업 중입니다' });
   try {
     const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/ontology-agent/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
-    renderOntologyAgentResult(data, prompt);
+    stopProgress();
+    renderOntologyAgentResult(data, prompt, { stream: true });
+    await typewriterText(document.querySelector('[data-stream-target="ontology-agent-answer"]'), data.answer || '');
     promptNode.value = '';
   } catch (error) {
+    stopProgress();
     resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">설정 Agent 실패: ${escapeHtml(String(error))}</div>`);
   } finally {
     button.disabled = false;

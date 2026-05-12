@@ -124,12 +124,19 @@ def create_app(
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace not found") from None
 
+    @app.post("/api/workspaces/{workspace_id}/writings/current-episode")
+    def generate_current_episode_route(workspace_id: str, request: NextEpisodeRequest) -> dict:
+        try:
+            return generate_next_episode(workspace_id, request, codex_service=service)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace or writing not found") from None
+
     @app.post("/api/workspaces/{workspace_id}/writings/next-episode")
     def generate_next_episode_route(workspace_id: str, request: NextEpisodeRequest) -> dict:
         try:
-            return generate_next_episode(workspace_id, request)
+            return generate_next_episode(workspace_id, request, codex_service=service)
         except KeyError:
-            raise HTTPException(status_code=404, detail="workspace not found") from None
+            raise HTTPException(status_code=404, detail="workspace or writing not found") from None
 
     @app.post("/api/workspaces/{workspace_id}/writings/{writing_id}/paragraph-edit")
     def edit_workspace_writing_paragraph(workspace_id: str, writing_id: str, request: ParagraphEditRequest) -> dict:

@@ -209,6 +209,8 @@ class CodexService(Protocol):
 
     def chat_about_ontology(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]: ...
 
+    def generate_current_writing(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]: ...
+
     def extract_ontology_from_writing(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]: ...
 
     def generate_scene_workflow(
@@ -342,6 +344,30 @@ class PlotForgeCodexService:
             "model": model,
             "answer": str(payload.get("answer") or ""),
             "ontology_candidates": candidates,
+            "raw_text": raw_text,
+        }
+
+    def generate_current_writing(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._get_runtime()
+        models = self._get_models(str(runtime.get("api_key", "")))
+        requested_model = str(request.get("model") or "") or None
+        model = self._resolve_workflow_model(requested_model, models=models)
+        raw_text = self._request_text(
+            base_url=str(runtime["base_url"]),
+            api_key=str(runtime["api_key"]),
+            model=model,
+            instructions=self._build_instructions("current_writing"),
+            user_prompt=self._build_current_writing_prompt(request, context),
+        )
+        payload = extract_json_object(raw_text)
+        changes = payload.get("ontology_changes") or []
+        if not isinstance(changes, list):
+            changes = []
+        return {
+            "model": model,
+            "title": str(payload.get("title") or ""),
+            "body": str(payload.get("body") or payload.get("draft") or ""),
+            "ontology_changes": changes,
             "raw_text": raw_text,
         }
 
@@ -610,6 +636,15 @@ class PlotForgeCodexService:
                 "For Relation target_name use '주체 → 술어 → 객체'. If no update is warranted, return an empty ontology_candidates array. "
                 '{"answer": str, "ontology_candidates": [{"change_type": "추가|수정|삭제", "target_type": "Entity|Relation|State|Event|Knowledge|Scene|Constraint|Time", "target_name": str, "description": str}], "conflicts": [{"level": str, "summary": str, "existing": str, "incoming": str}]}.'
             )
+        if mode == "current_writing":
+            return (
+                f"{base} You are the Current Episode Writer Agent inside PlotForge. "
+                "Rewrite or continue ONLY the selected current episode manuscript using the full ontology, current manuscript body, unresolved hooks, and user's episode goal. "
+                "Do not create the next episode. Do not repeat a canned template. Preserve continuity, Korean prose style, and known facts. "
+                "If you introduce or sharpen a setting fact, relation, state, event, knowledge, scene, constraint, or time rule, list it in ontology_changes for later review. "
+                "Return a complete replacement body for the same current episode, not just notes. "
+                '{"title": str, "body": str, "ontology_changes": [{"change_type": "추가|수정|삭제", "target_type": "Entity|Relation|State|Event|Knowledge|Scene|Constraint|Time", "target_name": str, "description": str}]}.'
+            )
         if mode == "setting":
             return (
                 f"{base} Build rich but concise setting material for a novel ontology workspace. "
@@ -733,6 +768,42 @@ class PlotForgeCodexService:
                 "3. 사용자 추출 지시 문장 자체, 일반 요약, 메모는 후보가 아니다.",
                 "4. conflicts에는 기존 온톨로지와 원고 사이의 모순/애매함만 기록한다.",
                 "5. Return only the JSON object required by the system prompt.",
+            ]
+        )
+
+    def _build_current_writing_prompt(self, request: dict[str, Any], context: dict[str, Any]) -> str:
+        manuscript = context.get("manuscript") or {}
+        return "\n".join(
+            [
+                "전체 온톨로지 컨텍스트:",
+                json.dumps(context.get("ontology") or {}, ensure_ascii=False),
+                "전체/이전 화 요약 컨텍스트:",
+                json.dumps(context.get("writings") or [], ensure_ascii=False),
+                "현재 선택된 화 원고:",
+                json.dumps(
+                    {
+                        "workspace_id": request.get("workspace_id"),
+                        "writing_id": request.get("writing_id") or manuscript.get("id"),
+                        "title": manuscript.get("title"),
+                        "episode": manuscript.get("episode"),
+                        "chapter": manuscript.get("chapter"),
+                        "body": manuscript.get("body") or context.get("current_body"),
+                    },
+                    ensure_ascii=False,
+                ),
+                "현재 화에 반영할 집필 목표:",
+                str(request.get("episode_goal") or context.get("episode_goal") or ""),
+                "문체/톤:",
+                str(request.get("tone") or context.get("tone") or "장편 연재 톤"),
+                "미해결 설정 단서:",
+                json.dumps(context.get("unresolved_hooks") or [], ensure_ascii=False),
+                "작업 지침:",
+                "1. 새 화를 만들지 말고 현재 선택된 화의 본문을 완성본 형태로 다시 작성한다.",
+                "2. 전체 온톨로지의 인물·세력·장소·관계·지식·사건·시간 정보를 반드시 근거로 삼는다.",
+                "3. 사용자 목표가 현재 화에 어떤 내용으로 들어갈지 장면 행동/대사/단서로 구현한다.",
+                "4. 기존 원고의 좋은 문장은 살리되, 같은 문장만 반복하지 말고 목표에 맞게 실제 서사를 진행시킨다.",
+                "5. 새 설정은 원고에 암시할 수 있지만 확정 DB 반영은 ontology_changes 후보로만 남긴다.",
+                "6. Return only the JSON object required by the system prompt.",
             ]
         )
 

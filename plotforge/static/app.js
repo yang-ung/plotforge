@@ -1244,6 +1244,7 @@ async function handleNextEpisode(event) {
   const button = document.getElementById('next-episode-button');
   const resultNode = document.getElementById('next-episode-loop');
   const payload = {
+    writing_id: selectedWritingId,
     episode_goal: document.getElementById('next-episode-goal').value.trim(),
     tone: document.getElementById('next-episode-tone').value.trim() || '장편 연재 톤',
   };
@@ -1255,7 +1256,7 @@ async function handleNextEpisode(event) {
     '원고를 작성하고 저장 준비 중입니다…',
   ], { title: '집필 Agent가 현재 화를 쓰고 있습니다' });
   try {
-    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/next-episode`, {
+    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/current-episode`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

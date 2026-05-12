@@ -472,30 +472,57 @@ def test_mobile_writer_layout_prioritizes_manuscript_and_touch_navigation() -> N
     assert "env(safe-area-inset-bottom)" in styles
 
 
-def test_next_episode_loop_creates_draft_from_previous_context_and_persists(tmp_path, monkeypatch) -> None:
+def test_current_writing_loop_rewrites_selected_episode_with_ontology_context_and_persists(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
     workspace_store._CUSTOM_WORKSPACES.clear()
     workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
     workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
     workspace_store._LOADED_CUSTOM_PATH = None
-    client = TestClient(create_app())
+
+    class FakeWritingAgent:
+        def __init__(self) -> None:
+            self.request = None
+            self.context = None
+
+        def generate_current_writing(self, request, *, context):
+            self.request = request
+            self.context = context
+            return {
+                "model": "fake-writer",
+                "title": "2화 · 북문 아래의 추궁",
+                "body": "아린은 북문 아래에서 시온의 침묵이 왕궁 독살 사건과 이어진다는 사실을 온톨로지 맥락 안에서 다시 추궁했다.",
+                "ontology_changes": [
+                    {"change_type": "수정", "target_type": "Relation", "target_name": "아린 → 불신 → 시온", "description": "현재 화에서 불신이 강화된다."}
+                ],
+            }
+
+    fake_agent = FakeWritingAgent()
+    client = TestClient(create_app(codex_service=fake_agent))
 
     response = client.post(
         "/api/workspaces/royal-mystery/writings/next-episode",
-        json={"episode_goal": "북부파 밀사를 추적하며 시온의 침묵 이유를 드러낸다", "tone": "궁정 미스터리 긴장감"},
+        json={
+            "writing_id": "episode_royal_02",
+            "episode_goal": "북부파 밀사를 추적하며 시온의 침묵 이유를 드러낸다",
+            "tone": "궁정 미스터리 긴장감",
+        },
     )
 
     assert response.status_code == 200
     payload = response.json()
     draft = payload["writing"]
-    assert draft["episode"] == 3
-    assert draft["title"].startswith("3화")
-    assert "북부파 밀사" in draft["body"]
-    assert "시온" in draft["body"]
-    assert payload["loop_context"]["previous_episode"] == 2
-    assert payload["loop_context"]["unresolved_hooks"]
-    assert draft["ontology_changes"]
+    assert draft["id"] == "episode_royal_02"
+    assert draft["episode"] == 2
+    assert draft["revision"] == 2
+    assert "온톨로지 맥락" in draft["body"]
+    assert "현재 화" in payload["loop_context"]["mode"]
+    assert payload["loop_context"]["current_episode"] == 2
+    assert fake_agent.request["writing_id"] == "episode_royal_02"
+    assert fake_agent.context["ontology"]["entities"]
+    assert fake_agent.context["manuscript"]["id"] == "episode_royal_02"
+    assert fake_agent.context["manuscript"]["body"].startswith("아린은 북문")
+    assert draft["ontology_changes"][0]["target_name"] == "아린 → 불신 → 시온"
 
     workspace_store._CUSTOM_WORKSPACES.clear()
     workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
@@ -503,7 +530,11 @@ def test_next_episode_loop_creates_draft_from_previous_context_and_persists(tmp_
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
     workspace_store._LOADED_CUSTOM_PATH = None
     fresh = TestClient(create_app()).get("/api/workspaces/royal-mystery").json()
-    assert any(item["id"] == draft["id"] and item["episode"] == 3 for item in fresh["writings"])
+    persisted = [item for item in fresh["writings"] if item["id"] == "episode_royal_02"]
+    assert len(persisted) == 1
+    assert persisted[0]["episode"] == 2
+    assert "온톨로지 맥락" in persisted[0]["body"]
+    assert not any(item["episode"] == 3 and item["id"].startswith("episode_royal") for item in fresh["writings"])
 
 
 def test_next_episode_requires_known_workspace() -> None:
@@ -658,7 +689,8 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "visually-hidden-select" in styles
     assert "model-choice.active" in styles
     assert "renderNextEpisodeLoop" in script
-    assert "/writings/next-episode" in script
+    assert "/writings/current-episode" in script
+    assert "/writings/next-episode" not in script
     assert "renderOntologyCandidates" in script
     assert "/ontology-candidates/${encodeURIComponent(candidateId)}" in script
     assert "JSON.stringify({ status })" in script

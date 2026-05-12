@@ -54,6 +54,7 @@ class UpdateWritingRequest(BaseModel):
 class NextEpisodeRequest(BaseModel):
     episode_goal: str = Field(min_length=1)
     tone: str = Field(default="장편 연재 톤")
+    writing_id: str | None = None
 
 
 class ParagraphEditRequest(BaseModel):
@@ -784,48 +785,113 @@ def _paragraph_conflict_issues(body: str, workspace: StoryWorkspace, writing: di
     return issues
 
 
-def generate_next_episode(workspace_id: str, request: NextEpisodeRequest) -> dict[str, Any]:
+def generate_next_episode(workspace_id: str, request: NextEpisodeRequest, *, codex_service: Any | None = None) -> dict[str, Any]:
     registry = build_workspace_registry()
     if workspace_id not in registry:
         raise KeyError(workspace_id)
     bundle = registry[workspace_id]
     workspace = bundle.workspace
     writings = sorted(bundle.writings, key=lambda item: int(item.get("episode") or item.get("chapter") or 0))
-    previous = writings[-1] if writings else {}
-    previous_episode = int(previous.get("episode") or previous.get("chapter") or 0)
-    next_episode = previous_episode + 1
-    writing_id = f"episode_{workspace_id}_{next_episode:02d}"
-    existing_ids = {str(item.get("id")) for item in writings}
-    suffix = 2
-    base_id = writing_id
-    while writing_id in existing_ids:
-        writing_id = f"{base_id}_{suffix}"
-        suffix += 1
-    context = _next_episode_context(workspace, writings, request)
-    draft_body = _next_episode_body(workspace, previous, request, context)
-    draft = {
-        "id": writing_id,
-        "episode": next_episode,
-        "title": f"{next_episode}화 · {request.episode_goal[:24]}",
-        "scene_id": context["suggested_scene_id"],
-        "chapter": next_episode,
-        "body": draft_body,
-        "revision": 1,
-        "updated_at": _utc_now_iso(),
-        "ontology_changes": [
-            {"change_type": "추가", "target_type": "사건", "target_name": f"{next_episode}화 진행 후보", "description": request.episode_goal},
-            {"change_type": "수정", "target_type": "관계", "target_name": context["relationship_focus"], "description": "다음 화 초안에서 강화하거나 재평가할 관계입니다."},
-        ],
+    current = next((writing for writing in writings if str(writing.get("id")) == str(request.writing_id or "")), None)
+    if current is None:
+        current = writings[-1] if writings else None
+    if current is None:
+        raise KeyError("writing")
+    writing_id = str(current.get("id") or "")
+    context = _current_writing_context(workspace, bundle, current, request)
+    agent_request = {
+        "workspace_id": workspace_id,
+        "writing_id": writing_id,
+        "episode_goal": request.episode_goal,
+        "tone": request.tone,
     }
-    additions = _CUSTOM_WRITING_ADDITIONS.setdefault(workspace_id, [])
-    additions[:] = [item for item in additions if item.get("id") != writing_id]
-    additions.append(draft)
-    _save_custom_workspaces()
+    if codex_service is not None and hasattr(codex_service, "generate_current_writing"):
+        agent_payload = codex_service.generate_current_writing(agent_request, context=context)
+        draft_body = str(agent_payload.get("body") or agent_payload.get("draft") or "").strip()
+        title = str(agent_payload.get("title") or current.get("title") or "현재 화 원고")
+        ontology_changes = agent_payload.get("ontology_changes") or []
+    else:
+        draft_body = _current_writing_body(workspace, current, request, context)
+        title = str(current.get("title") or "현재 화 원고")
+        ontology_changes = [
+            {"change_type": "수정", "target_type": "관계", "target_name": context["relationship_focus"], "description": "현재 화 원고에서 강화하거나 재평가할 관계입니다."},
+        ]
+    if not draft_body:
+        draft_body = _current_writing_body(workspace, current, request, context)
+    applied = update_writing(
+        workspace_id,
+        writing_id,
+        UpdateWritingRequest(
+            title=title,
+            body=draft_body,
+            change_note=f"현재 화 AI 이어쓰기: {request.episode_goal}",
+        ),
+    )
+    override = _CUSTOM_WRITING_OVERRIDES.setdefault(workspace_id, {}).get(writing_id)
+    if override is not None:
+        override["ontology_changes"] = [_normalize_change(change) for change in ontology_changes if isinstance(change, dict)]
+        _save_custom_workspaces()
+        applied["writing"] = _writing_payload(override, workspace)
     return {
         "workspace_id": workspace_id,
-        "writing": _writing_payload(draft, workspace),
+        "writing": applied["writing"],
         "loop_context": context,
     }
+
+
+def _normalize_change(change: dict[str, Any]) -> dict[str, str]:
+    return {
+        "change_type": str(change.get("change_type") or "수정"),
+        "target_type": str(change.get("target_type") or "설정"),
+        "target_name": str(change.get("target_name") or "현재 화 변화"),
+        "description": str(change.get("description") or "현재 화 AI 이어쓰기에서 감지한 변화입니다."),
+    }
+
+
+def _current_writing_context(workspace: StoryWorkspace, bundle: WorkspaceBundle, current: dict[str, Any], request: NextEpisodeRequest) -> dict[str, Any]:
+    context = _agent_context_for_workspace(workspace, bundle, manuscript=current)
+    current_episode = int(current.get("episode") or current.get("chapter") or 0)
+    unresolved_hooks = _unresolved_hooks(workspace, bundle.writings, request.episode_goal)
+    relation = next(iter(workspace.relations.values()), None)
+    relationship_focus = "관계 후보"
+    if relation:
+        subject = workspace.entities.get(relation.subject_id)
+        obj = workspace.entities.get(relation.object_id)
+        relationship_focus = f"{subject.name if subject else relation.subject_id} → {PREDICATE_KOREAN.get(relation.predicate, relation.predicate)} → {obj.name if obj else relation.object_id}"
+    context.update(
+        {
+            "mode": "현재 화 이어쓰기",
+            "current_episode": current_episode,
+            "current_writing_id": str(current.get("id") or ""),
+            "current_title": str(current.get("title") or ""),
+            "current_body": str(current.get("body") or ""),
+            "current_ontology_state": f"설정 {len(workspace.entities)}개 · 관계 {len(workspace.relations)}개 · 지식 {len(workspace.knowledge_facts)}개",
+            "unresolved_hooks": unresolved_hooks,
+            "ontology_focus": [entity.name for entity in list(workspace.entities.values())[:5]],
+            "relationship_focus": relationship_focus,
+            "episode_goal": request.episode_goal,
+            "tone": request.tone,
+            "previous_episode": current_episode,
+        }
+    )
+    return context
+
+
+def _current_writing_body(workspace: StoryWorkspace, current: dict[str, Any], request: NextEpisodeRequest, context: dict[str, Any]) -> str:
+    original = str(current.get("body") or "").rstrip()
+    characters = [entity.name for entity in workspace.entities.values() if entity.entity_type == "character"]
+    protagonist = characters[0] if characters else "주인공"
+    partner = characters[1] if len(characters) > 1 else protagonist
+    hook = context["unresolved_hooks"][0] if context.get("unresolved_hooks") else request.episode_goal
+    return "\n".join(
+        [
+            original,
+            "",
+            f"{protagonist}은(는) 현재 화의 흐름 안에서 {request.episode_goal}라는 목표를 다시 붙잡았다.",
+            f"{partner}의 반응은 {hook} 단서와 맞물리며, 이미 공개된 설정과 충돌하지 않는 선에서 긴장을 키운다.",
+            f"문체는 {request.tone}을 유지하고, 새 설정은 확정하지 않고 원고 안의 단서로만 남긴다.",
+        ]
+    )
 
 
 def _next_episode_context(workspace: StoryWorkspace, writings: list[dict[str, Any]], request: NextEpisodeRequest) -> dict[str, Any]:
@@ -1055,7 +1121,7 @@ def _story_hook_next_actions(hook: dict[str, Any]) -> list[str]:
         return ["회수된 단서가 이후 화에서 반복 설명되지 않는지 확인"]
     if status == "dropped":
         return ["폐기한 단서가 원고에 남아 독자를 헷갈리게 하지 않는지 정리"]
-    actions = ["다음 화 작업 전에 이 단서를 계속 살릴지 결정"]
+    actions = ["현재 화에 이 단서를 계속 살릴지 결정"]
     if planned:
         actions.append(f"{planned}화 전후에 회수 장면 또는 반전 장면 배치")
     if status == "active":

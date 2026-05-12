@@ -581,6 +581,13 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "지식과 비밀" in combined
     assert "누구와 누구" in combined
     assert "누가 어디 소속" in combined
+    assert "관계 돋보기" in combined
+    assert "중심 설정" in combined
+    assert "주변 관계" in combined
+    assert "setting-focus-lens" in script
+    assert "setting-focus-chip" in script
+    assert "setting-lens-spoke" in script
+    assert "data-setting-focus-id" in script
     assert "그래프 캔버스" not in html
     assert "노드 상세" not in html
     assert "그래프 필터" not in html
@@ -695,6 +702,9 @@ def test_mobile_ui_has_sticky_quick_navigation_and_touch_safe_layout() -> None:
     assert 'setting-overview-flow' in script
     assert 'setting-relationship-row' in script
     assert 'setting-event-row' in script
+    assert 'setting-focus-lens' in script
+    assert 'setting-lens-map' in styles
+    assert 'setting-lens-spoke' in styles
     assert 'setting-map-grid' not in script
     assert 'setting-map-grid' not in styles
     assert 'setting-map-column' not in styles

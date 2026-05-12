@@ -354,6 +354,46 @@ button:disabled { opacity: 0.65; cursor: progress; }
 .setting-map-heading h3 { margin: 0 0 4px; }
 .setting-map-heading span { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .setting-subtitle { color: var(--accent-2); font-size: 12px; font-weight: 800; letter-spacing: .06em; margin-top: 4px; }
+.setting-focus-lens { background: radial-gradient(circle at 100% 0, rgba(34,211,238,0.11), transparent 30%), rgba(255,255,255,0.028); }
+.setting-focus-picker { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 10px; scroll-snap-type: x proximity; }
+.setting-focus-chip {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 2px;
+  min-height: 44px;
+  text-align: left;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 14px;
+  background: rgba(255,255,255,0.035);
+  color: var(--text);
+  padding: 8px 11px;
+  scroll-snap-align: start;
+}
+.setting-focus-chip span { font-weight: 800; }
+.setting-focus-chip small { color: var(--muted); }
+.setting-focus-chip.active { border-color: rgba(34,211,238,0.55); background: rgba(34,211,238,0.12); box-shadow: 0 0 0 1px rgba(34,211,238,0.12) inset; }
+.setting-lens-map { display: grid; gap: 12px; }
+.setting-lens-center {
+  border: 1px solid rgba(34,211,238,0.35);
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(34,211,238,0.13), rgba(113,112,255,0.11));
+  padding: 15px;
+}
+.setting-lens-center h4 { margin: 8px 0 5px; font-size: 20px; }
+.setting-lens-center p { margin: 0; color: var(--muted-2); }
+.setting-lens-spokes { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+.setting-lens-spokes-title { flex: 0 0 100%; color: var(--accent-2); font-size: 12px; font-weight: 800; letter-spacing: .06em; }
+.setting-lens-spoke {
+  flex: 1 1 220px;
+  min-width: min(100%, 220px);
+  border: 1px solid rgba(255,255,255,0.10);
+  border-radius: 16px;
+  background: rgba(8,9,10,0.40);
+  padding: 12px;
+}
+.setting-lens-spoke strong { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+.setting-lens-spoke p { margin: 6px 0 0; }
+.setting-lens-edge { display: inline-flex; margin-top: 8px; border: 1px solid rgba(113,112,255,0.28); border-radius: 999px; background: rgba(113,112,255,0.12); color: #dfe1ff; padding: 4px 10px; font-size: 12px; }
 .setting-group-title { display: flex; justify-content: space-between; align-items: center; color: var(--muted-2); font-size: 13px; }
 .setting-group-title span { border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; color: var(--muted); }
 .setting-entity-card,

@@ -3,6 +3,7 @@ let workspaceIndex = null;
 let codexStatus = null;
 let activeWorkspaceId = 'royal-mystery';
 let graphViewState = { chapter: null, filters: new Set(['character', 'faction', 'place', 'knowledge', 'source']) };
+let focusedSettingId = null;
 let selectedWritingId = null;
 let lastAiArtifact = null;
 let workspaceChatHistory = [];
@@ -233,6 +234,10 @@ function renderSettingMap(payload) {
   const membershipRelations = relations.filter(isMembershipRelation);
   const personRelations = relations.filter(relation => !isMembershipRelation(relation));
   const grouped = groupBy(entities, entity => entity.type_label || entity.entity_type || '설정');
+  const focusCandidates = buildLensCandidates(entities, events, relations);
+  if (!focusedSettingId || !focusCandidates.some(item => item.id === focusedSettingId)) {
+    focusedSettingId = focusCandidates[0]?.id || null;
+  }
   root.innerHTML = `
     <div class="setting-overview-flow">
       <section class="setting-flow-section" aria-label="관계와 소속">
@@ -249,6 +254,7 @@ function renderSettingMap(payload) {
           ${relations.length ? '' : '<div class="ghost-card">등록된 관계가 없습니다.</div>'}
         </div>
       </section>
+      ${renderSettingLens(payload, focusCandidates, focusedSettingId)}
       <section class="setting-flow-section" aria-label="사건과 장면 연결">
         <div class="setting-map-heading">
           <div>
@@ -287,6 +293,162 @@ function renderSettingMap(payload) {
         </div>
       </section>
     </div>
+  `;
+  root.querySelectorAll('[data-setting-focus-id]').forEach(button => {
+    button.addEventListener('click', () => {
+      focusedSettingId = button.getAttribute('data-setting-focus-id');
+      renderSettingMap(workspacePayload);
+    });
+  });
+}
+
+function buildLensCandidates(entities, events, relations) {
+  const entityScores = entities.map(entity => ({
+    id: entity.id,
+    name: entity.name,
+    label: entity.type_label || entity.entity_type || '설정',
+    kind: 'entity',
+    count: relations.filter(relation => relation.subject_id === entity.id || relation.object_id === entity.id).length,
+  }));
+  const eventScores = events.map(event => ({
+    id: event.id,
+    name: event.name,
+    label: '사건',
+    kind: 'event',
+    count: (event.participant_ids || []).length + (event.consequence_ids || []).length,
+  }));
+  return [...entityScores, ...eventScores]
+    .sort((a, b) => (b.count - a.count) || a.name.localeCompare(b.name, 'ko'));
+}
+
+function renderSettingLens(payload, candidates, focusId) {
+  const entities = payload?.entities || [];
+  const relations = payload?.relations || [];
+  const events = payload?.events || [];
+  const scenes = payload?.scenes || [];
+  const knowledge = payload?.knowledge_facts || [];
+  const entityById = new Map(entities.map(entity => [entity.id, entity]));
+  const eventById = new Map(events.map(event => [event.id, event]));
+  const focusCandidate = candidates.find(item => item.id === focusId) || candidates[0];
+  if (!focusCandidate) return '';
+  const focusEntity = entityById.get(focusCandidate.id);
+  const focusEvent = eventById.get(focusCandidate.id);
+  const spokes = focusEntity
+    ? buildEntityLensSpokes(focusEntity, relations, events, scenes, knowledge)
+    : buildEventLensSpokes(focusEvent, entityById, scenes, knowledge);
+  const centerLabel = focusEntity?.type_label || focusEvent?.event_type || focusCandidate.label;
+  const centerSummary = focusEntity?.summary || (focusEvent ? `${focusEvent.chapter}장 · ${focusEvent.location_name || '장소 미정'}` : '');
+  return `
+    <section class="setting-flow-section setting-focus-lens" aria-label="관계 돋보기">
+      <div class="setting-map-heading">
+        <div>
+          <h3>관계 돋보기</h3>
+          <p class="muted">전체를 펼치지 않고 선택한 설정 주변의 관계만 가까이 봅니다.</p>
+        </div>
+        <span>중심 설정 ${escapeHtml(focusCandidate.name)}</span>
+      </div>
+      <div class="setting-focus-picker" aria-label="중심 설정 선택">
+        ${candidates.slice(0, 10).map(item => `
+          <button type="button" class="setting-focus-chip ${item.id === focusCandidate.id ? 'active' : ''}" data-setting-focus-id="${escapeHtml(item.id)}">
+            <span>${escapeHtml(item.name)}</span><small>${escapeHtml(item.label)} · 연결 ${item.count}</small>
+          </button>
+        `).join('')}
+      </div>
+      <div class="setting-lens-map">
+        <div class="setting-lens-center">
+          <span class="badge">중심 설정</span>
+          <h4>${escapeHtml(focusCandidate.name)}</h4>
+          <p>${escapeHtml(centerLabel)}${centerSummary ? ` · ${escapeHtml(centerSummary)}` : ''}</p>
+        </div>
+        <div class="setting-lens-spokes" aria-label="주변 관계">
+          <div class="setting-lens-spokes-title">주변 관계</div>
+          ${spokes.length ? spokes.slice(0, 8).map(renderSettingLensSpoke).join('') : '<div class="ghost-card">연결된 주변 관계가 없습니다.</div>'}
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function buildEntityLensSpokes(entity, relations, events, scenes, knowledge) {
+  const relationSpokes = relations
+    .filter(relation => relation.subject_id === entity.id || relation.object_id === entity.id)
+    .map(relation => {
+      const outgoing = relation.subject_id === entity.id;
+      return {
+        type: isMembershipRelation(relation) ? '소속' : '관계',
+        edge: relation.predicate_label || predicateLabel(relation.predicate),
+        target: outgoing ? relation.object_name : relation.subject_name,
+        detail: [relation.visibility_label || relation.visibility, spanLabel(relation.span)].filter(Boolean).join(' · '),
+      };
+    });
+  const eventSpokes = events
+    .filter(event => (event.participant_ids || []).includes(entity.id) || event.location_id === entity.id)
+    .map(event => ({
+      type: '사건',
+      edge: (event.participant_ids || []).includes(entity.id) ? '참여' : '발생 장소',
+      target: event.name,
+      detail: `${event.chapter}장 · ${(event.participant_names || []).join(' · ')}`,
+    }));
+  const sceneSpokes = scenes
+    .filter(scene => (scene.participant_ids || []).includes(entity.id) || scene.pov_character_id === entity.id || scene.location_id === entity.id)
+    .map(scene => ({
+      type: '장면',
+      edge: scene.pov_character_id === entity.id ? '시점' : '등장',
+      target: `${scene.chapter}장 ${scene.goal}`,
+      detail: scene.location_name || scene.conflict || '',
+    }));
+  const knowledgeSpokes = knowledge
+    .filter(fact => fact.knower_id === entity.id || String(fact.fact || '').includes(entity.name))
+    .map(fact => ({
+      type: '지식',
+      edge: fact.knower_id === entity.id ? '알고 있음' : '관련 비밀',
+      target: fact.fact,
+      detail: [sourceLabel(fact.source || '미상'), spanLabel(fact.span)].filter(Boolean).join(' · '),
+    }));
+  return [...relationSpokes, ...eventSpokes, ...sceneSpokes, ...knowledgeSpokes];
+}
+
+function buildEventLensSpokes(event, entityById, scenes, knowledge) {
+  if (!event) return [];
+  const participantSpokes = (event.participant_ids || []).map(id => ({
+    type: '인물',
+    edge: '참여',
+    target: entityById.get(id)?.name || id,
+    detail: (event.participant_names || []).join(' · '),
+  }));
+  const locationSpoke = event.location_id ? [{
+    type: '장소',
+    edge: '발생 장소',
+    target: entityById.get(event.location_id)?.name || event.location_name || event.location_id,
+    detail: `${event.chapter}장`,
+  }] : [];
+  const linkedStoryItems = scenes
+    .filter(scene => (event.consequence_ids || []).includes(`scene:${scene.id}`))
+    .map(scene => ({
+      type: '장면',
+      edge: '이어지는 장면',
+      target: `${scene.chapter}장 ${scene.goal}`,
+      detail: scene.location_name || scene.conflict || '',
+    }));
+  const linkedKnowledge = knowledge
+    .filter(fact => (event.consequence_ids || []).includes(`knowledge:${fact.id}`))
+    .map(fact => ({
+      type: '지식',
+      edge: '남긴 단서',
+      target: fact.fact,
+      detail: fact.knower_name || '',
+    }));
+  return [...participantSpokes, ...locationSpoke, ...linkedStoryItems, ...linkedKnowledge];
+}
+
+function renderSettingLensSpoke(spoke) {
+  return `
+    <article class="setting-lens-spoke">
+      <span class="badge">${escapeHtml(spoke.type)}</span>
+      <div class="setting-lens-edge">${escapeHtml(spoke.edge)}</div>
+      <strong>${escapeHtml(spoke.target)}</strong>
+      ${spoke.detail ? `<p class="muted">${escapeHtml(spoke.detail)}</p>` : ''}
+    </article>
   `;
 }
 

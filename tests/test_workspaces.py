@@ -688,6 +688,11 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "requestSubmit()" in script
     assert "visually-hidden-select" in styles
     assert "model-choice.active" in styles
+    assert "#writings-section .writing-fill-stage textarea[id^=\"writing-body-\"]" in styles
+    assert "overflow-wrap: anywhere" in styles
+    assert "word-break: break-word" in styles
+    assert "line-break: anywhere" in styles
+    assert ".writing-fill-stage .writing-editor-card { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; overflow: hidden; }" in styles
     assert "renderNextEpisodeLoop" in script
     assert "/writings/current-episode" in script
     assert "/writings/next-episode" not in script

@@ -627,6 +627,7 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "data-setting-map-filter" in script
     assert "renderSettingIndex" in script
     assert "setting-index-row" in script
+    assert "setting-index-20260517" in html
     assert "filterSettingMapItems" in script
     assert "buildSelectedSettingContext" in script
     assert "data-setting-focus-id" in script

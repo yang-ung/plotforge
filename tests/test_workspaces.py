@@ -446,8 +446,8 @@ def test_public_ui_uses_writer_terms_for_writing_board_and_hooks() -> None:
     assert "story-hooks-section" not in combined
     assert "story-hooks/" not in combined
     assert "미해결 설정 단서" in combined
-    assert "설정 변화 감지" in combined
-    assert "모순 검사" in combined
+    assert "설정 변화" in combined
+    assert "연속성 점검" in combined
     assert "설정 업데이트 후보" in combined
     for technical_label in ["회차 온톨로지 추출", "회차 일관성 점검", "온톨로지 업데이트 후보", "언급 엔티티"]:
         assert technical_label not in combined
@@ -627,7 +627,7 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "data-setting-map-filter" in script
     assert "renderSettingIndex" in script
     assert "setting-index-row" in script
-    assert "setting-index-20260517" in html
+    assert "product-copy-20260517" in html
     assert "filterSettingMapItems" in script
     assert "buildSelectedSettingContext" in script
     assert "data-setting-focus-id" in script
@@ -638,12 +638,12 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "변화 분석" in combined
     assert "시장 조사 기반 집필 시퀀스" in combined
     assert "새 워크스페이스 만들기" in combined
-    assert "AI 세계관 설계" in combined
-    assert "AI 피드백/Q&A" in combined
-    assert "이전 생성 결과와 현재 워크스페이스를 기반으로 질문하거나 내용 추가를 요청합니다." in combined
+    assert "설정안 만들기" in combined
+    assert "기획 상담" in combined
+    assert "이전 생성 결과와 현재 워크스페이스를 기반으로 질문하거나 내용 추가를 요청합니다." not in combined
     assert "설계안 적용" in combined
-    assert "장르/독자 약속 → 세계 규칙 → 인물·세력·장소 → 초기 설정집 → 오프닝 후킹" in combined
-    assert "시장 조사 → 집필 전략 → 설정 기반 집필 → 편집/업데이트" in combined
+    assert "작품 설정안" in combined
+    assert "독자 분석 · 원고 전략 · 퇴고" in combined
     assert 'id="entities"' not in html
     assert 'id="relations"' not in html
     assert 'id="knowledge"' not in html
@@ -672,20 +672,20 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "typewriterText" in script
     assert "streaming-text" in combined
     assert "agent-progress-card" in combined
-    assert "설정 추가 AI Agent" in combined
-    assert "전체 설정과 대화 기록을 함께 전달" in combined
-    assert "AI 수정" in combined
+    assert "설정 보강" in combined
+    assert "전체 설정과 대화 기록을 함께 전달" not in combined
+    assert "문장 다듬기" in combined
     assert "선택 문단 AI 수정" not in combined
     assert "문단 번호" not in combined
-    assert "설정 변화 감지" in combined
-    assert "추출된 회차 후보" in combined
+    assert "설정 변화" in combined
+    assert "검토할 변화" in combined
     assert "충돌/확인 필요" in combined
-    assert "모순 검사" in combined
-    assert "모순 검사 실행" in combined
+    assert "연속성 점검" in combined
+    assert "흐름 점검" in combined
     assert "renderWritingConsistencyResult" in script
     assert "handleWritingConsistencyCheck" in script
     assert "/consistency-check" in script
-    assert "충돌 검사" in combined
+    assert "충돌 점검" in combined
     assert "적용" in combined
     assert "취소" in combined
     assert "handleParagraphEdit" in script
@@ -698,6 +698,10 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "renderOntologyAgentModelChoices" in script
     assert "data-ontology-agent-model" in script
     assert "requestSubmit()" in script
+    assert "재생성 아님 · 이어서 대화" not in combined
+    assert "AI 설정 루프" not in combined
+    assert "원고 → 설정 → 집필" not in combined
+    assert "설정 추가 AI Agent" not in combined
     assert "visually-hidden-select" in styles
     assert "model-choice.active" in styles
     assert "#writings-section .writing-fill-stage textarea[id^=\"writing-body-\"]" in styles
@@ -851,8 +855,8 @@ def test_selected_episode_surfaces_ai_ontology_writing_loop() -> None:
     assert "activeStoryHooksForWriting" in script
     assert "renderWritingOntologyLoop" in script
     assert "renderWritingContextDeck" in script
-    assert "AI 설정 루프" in script
-    assert "원고 → 설정 → 집필" in script
+    assert "작업 흐름" in script
+    assert "현재 화 상태" in script
     assert "data-open-current-writing-id" in script
     assert "setActionButtonsLoading" in script
     assert ".ide-context-bar" in styles
@@ -911,9 +915,9 @@ def test_dense_support_panels_are_collapsible_and_scroll_bounded() -> None:
     assistant_block = script.split("function renderEpisodeSupportCard", 1)[1].split("function renderWritingAssistant", 1)[0]
 
     assert "assistant-tool-details" in assistant_block
-    assert '<summary>AI 수정</summary>' in assistant_block
-    assert '<summary>모순 검사</summary>' in assistant_block
-    assert '<summary>설정 변화 감지</summary>' in assistant_block
+    assert '<summary>문장 다듬기</summary>' in assistant_block
+    assert '<summary>연속성 점검</summary>' in assistant_block
+    assert '<summary>설정 변화</summary>' in assistant_block
     assert '<summary>설정 하이라이트 미리보기</summary>' in assistant_block
     assert '<summary>이 화의 설정 변화</summary>' in assistant_block
     assert ".assistant-tool-details:not([open])" in styles
@@ -1019,4 +1023,4 @@ def test_main_dashboard_uses_tabs_to_hide_inactive_sections() -> None:
     assert ".tab-panel.is-hidden" in styles
     assert "display: none" in styles
     assert "toggleWorkspaceCreate" in script
-    assert "선택한 탭만 표시" in combined
+    assert "현재 작업만 보기" in combined

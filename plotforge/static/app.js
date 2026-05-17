@@ -71,7 +71,7 @@ function renderIdeContextBar() {
       <span class="context-separator">/</span>
       <span class="context-crumb">${escapeHtml(writingLabel)}</span>
       <span class="context-metric">설정 ${workspacePayload?.summary?.entity_count ?? 0}</span>
-      <span class="context-metric ${pendingTotal ? 'warn' : 'ok'}">대기 후보 ${pendingTotal}</span>
+      <span class="context-metric ${pendingTotal ? 'warn' : 'ok'}">검토 ${pendingTotal}</span>
       <span class="context-metric ${pendingForWriting ? 'warn' : 'ok'}">이 화 ${pendingForWriting}</span>
     `;
   }
@@ -80,7 +80,7 @@ function renderIdeContextBar() {
   const candidateStatus = document.getElementById('ide-status-candidates');
   if (workspaceStatus) workspaceStatus.textContent = workspaceName;
   if (writingStatus) writingStatus.textContent = writing ? `${writing.episode ?? writing.chapter}화 · 버전 ${writing.revision || 1}` : '원고 선택 대기';
-  if (candidateStatus) candidateStatus.textContent = `검토 대기 ${pendingTotal}개 · 선택 화 ${pendingForWriting}개`;
+  if (candidateStatus) candidateStatus.textContent = `검토 항목 ${pendingTotal}개 · 현재 화 ${pendingForWriting}개`;
 }
 
 async function loadWorkspaceIndex() {
@@ -648,7 +648,7 @@ function renderSettingCommandCenter(payload, filtered, selected, selectedContext
         <div class="setting-command-metrics">
           <span>설정 ${payload.summary?.entity_count || 0}</span>
           <span>관계 ${payload.summary?.relation_count || 0}</span>
-          <span class="${pending ? 'warn' : 'ok'}">대기 후보 ${pending}</span>
+          <span class="${pending ? 'warn' : 'ok'}">검토 항목 ${pending}</span>
           <span class="${issueCount ? 'warn' : 'ok'}">검증 이슈 ${issueCount}</span>
         </div>
       </div>
@@ -665,15 +665,15 @@ function renderSettingCommandCenter(payload, filtered, selected, selectedContext
       </div>
       <div class="setting-ops-grid">
         <article class="setting-op-card ${selectedPending ? 'warn' : 'ok'}">
-          <strong>후보 검토</strong>
-          <span>${selectedPending ? `선택 화 ${selectedPending}개` : '선택 화 대기 없음'}</span>
+          <strong>변화 검토</strong>
+          <span>${selectedPending ? `현재 화 ${selectedPending}개` : '현재 화 항목 없음'}</span>
         </article>
         <article class="setting-op-card ${selectedContext.entityIds.size ? 'ok' : 'warn'}">
-          <strong>선택 화 맥락</strong>
+          <strong>현재 화 맥락</strong>
           <span>등장 설정 ${selectedContext.entityIds.size}개 · 지식 ${selectedContext.factTexts.size}개</span>
         </article>
         <article class="setting-op-card ${selectedIssueCount ? 'warn' : 'ok'}">
-          <strong>장면 검증</strong>
+          <strong>장면 점검</strong>
           <span>${selectedIssueCount ? `선택 화 이슈 ${selectedIssueCount}개` : '선택 화 안정'}</span>
         </article>
       </div>
@@ -984,7 +984,7 @@ function renderOntologyCandidates(candidates) {
 function candidateStatusLabel(status) {
   if (status === 'approved') return '승인됨';
   if (status === 'rejected') return '반려됨';
-  return '검토 대기';
+  return '검토 중';
 }
 
 async function decideOntologyCandidate(candidateId, action) {
@@ -1398,23 +1398,23 @@ async function handleParagraphEdit(writingId, apply) {
       resultNode.innerHTML = renderParagraphEditResult(data, false);
     }
   } catch (error) {
-    if (resultNode) resultNode.innerHTML = `<div class="card issue">AI 수정 실패: ${escapeHtml(String(error))}</div>`;
+    if (resultNode) resultNode.innerHTML = `<div class="card issue">수정 실패: ${escapeHtml(String(error))}</div>`;
   }
 }
 
 function renderParagraphEditResult(data, applied) {
-  const workflow = data.workflow || ['현재 설정 기반 흐름 구성', '원고 작성', '설정 변화 확인'];
+  const workflow = data.workflow || ['작품 맥락 확인', '원고 수정', '변화 점검'];
   const candidates = data.ontology_update_candidates || [];
   return `
     <div class="paragraph-diff-card">
-      <strong>${applied ? '적용 완료' : 'AI 수정 미리보기'}</strong>
+      <strong>${applied ? '적용 완료' : '수정 미리보기'}</strong>
       <div class="sequence-strip compact-sequence">${workflow.map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
       <div class="paragraph-diff-grid">
         <pre><b>수정 전</b>\n${escapeHtml(data.diff?.before || data.original_body || '')}</pre>
         <pre><b>수정 후</b>\n${escapeHtml(data.diff?.after || data.revised_body || '')}</pre>
       </div>
       <div class="list-block"><strong>설정 변화 확인</strong>${candidates.length ? `<ul>${candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추가 후보 없음</p>'}</div>
-      <div class="list-block"><strong>충돌 검사</strong>${data.conflict_issues?.length ? `<ul>${data.conflict_issues.map(issue => `<li>${escapeHtml(issue.label || '검사')} · ${escapeHtml(issue.detail || '')}</li>`).join('')}</ul>` : '<p class="muted">충돌 이슈 없음</p>'}</div>
+      <div class="list-block"><strong>충돌 점검</strong>${data.conflict_issues?.length ? `<ul>${data.conflict_issues.map(issue => `<li>${escapeHtml(issue.label || '검사')} · ${escapeHtml(issue.detail || '')}</li>`).join('')}</ul>` : '<p class="muted">충돌 이슈 없음</p>'}</div>
     </div>
   `;
 }
@@ -1443,7 +1443,7 @@ async function handleWritingOntologyExtract(writingId) {
     }
     if (resultNode) resultNode.innerHTML = renderWritingOntologyExtractResult(data);
   } catch (error) {
-    if (resultNode) resultNode.innerHTML = `<div class="card issue">설정 변화 감지 실패: ${escapeHtml(String(error))}</div>`;
+    if (resultNode) resultNode.innerHTML = `<div class="card issue">변화 점검 실패: ${escapeHtml(String(error))}</div>`;
   } finally {
     setActionButtonsLoading(buttonSelector, false, '');
   }
@@ -1454,10 +1454,10 @@ function renderWritingOntologyExtractResult(data) {
   const conflicts = data.conflicts || [];
   return `
     <div class="paragraph-diff-card success-border">
-      <strong>설정 변화 감지 결과</strong>
+      <strong>설정 변화</strong>
       <p>${escapeHtml(data.answer || '회차 원고 분석을 완료했습니다.')}</p>
       <div class="sequence-strip compact-sequence">${(data.workflow || []).map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
-      <div class="list-block"><strong>추출된 회차 후보</strong>${candidates.length ? `<ul>${candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추출 후보 없음</p>'}</div>
+      <div class="list-block"><strong>검토할 변화</strong>${candidates.length ? `<ul>${candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">변화 없음</p>'}</div>
       <div class="list-block"><strong>충돌/확인 필요</strong>${conflicts.length ? `<ul>${conflicts.map(conflict => `<li>${escapeHtml(conflict.level || '검토')} · ${escapeHtml(conflict.summary || conflict.detail || '')}</li>`).join('')}</ul>` : '<p class="muted">감지된 충돌 없음</p>'}</div>
     </div>
   `;
@@ -1474,7 +1474,7 @@ async function handleWritingConsistencyCheck(writingId) {
     if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
     if (resultNode) resultNode.innerHTML = renderWritingConsistencyResult(data);
   } catch (error) {
-    if (resultNode) resultNode.innerHTML = `<div class="card issue">모순 검사 실패: ${escapeHtml(String(error))}</div>`;
+    if (resultNode) resultNode.innerHTML = `<div class="card issue">연속성 점검 실패: ${escapeHtml(String(error))}</div>`;
   } finally {
     setActionButtonsLoading(buttonSelector, false, '');
   }
@@ -1488,7 +1488,7 @@ function renderWritingConsistencyResult(data) {
   return `
     <div class="paragraph-diff-card ${data.verdict?.status === 'ok' ? 'success-border' : 'issue-soft'}">
       <div class="workflow-head">
-        <strong>모순 검사 결과</strong>
+        <strong>연속성 점검</strong>
         <span class="status-pill ${data.verdict?.status === 'ok' ? 'ok' : 'error'}">${escapeHtml(data.verdict?.label || '점검')}</span>
       </div>
       <p>${escapeHtml(data.verdict?.detail || '')}</p>
@@ -1496,10 +1496,10 @@ function renderWritingConsistencyResult(data) {
         <span>언급 설정 ${metrics.referenced_entities ?? 0}</span>
         <span>관계 변화 ${metrics.relation_changes ?? 0}</span>
         <span>지식 변화 ${metrics.knowledge_changes ?? 0}</span>
-        <span>대기 후보 ${metrics.pending_candidates ?? pending.length}</span>
+        <span>검토 항목 ${metrics.pending_candidates ?? pending.length}</span>
       </div>
       <div class="list-block"><strong>점검 항목</strong>${checks.length ? `<ul>${checks.map(item => `<li>${escapeHtml(item.status === 'ok' ? '정상' : '확인')} · ${escapeHtml(item.label || '')} — ${escapeHtml(item.detail || '')}</li>`).join('')}</ul>` : '<p class="muted">점검 항목 없음</p>'}</div>
-      <div class="list-block"><strong>이 화의 대기 후보</strong>${pending.length ? `<ul>${pending.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">대기 후보 없음</p>'}</div>
+      <div class="list-block"><strong>현재 화 검토 항목</strong>${pending.length ? `<ul>${pending.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">검토 항목 없음</p>'}</div>
       <div class="list-block"><strong>다음 작업</strong>${actions.length ? `<ul>${actions.map(action => `<li>${escapeHtml(action)}</li>`).join('')}</ul>` : '<p class="muted">바로 이어서 집필해도 좋습니다.</p>'}</div>
     </div>
   `;
@@ -1521,7 +1521,7 @@ async function saveWritingDraft(writingId) {
       body: JSON.stringify({
         title: titleNode.value.trim(),
         body: bodyNode.value.trim(),
-        change_note: noteNode?.value?.trim() || '사용자 원고 저장',
+        change_note: noteNode?.value?.trim() || '원고 저장',
       }),
     });
     if (!response.ok) throw new Error(await response.text());
@@ -1566,7 +1566,7 @@ function typewriterText(node, text, { speed = 12 } = {}) {
   });
 }
 
-function streamAgentProgress(container, steps, { title = 'Agent가 작업 중입니다' } = {}) {
+function streamAgentProgress(container, steps, { title = '작업 중입니다' } = {}) {
   if (!container) return () => {};
   const card = document.createElement('div');
   card.className = 'card agent-progress-card';
@@ -1577,7 +1577,7 @@ function streamAgentProgress(container, steps, { title = 'Agent가 작업 중입
   `;
   container.insertAdjacentElement('afterbegin', card);
   const textNode = card.querySelector('[data-agent-progress-text]');
-  const progressSteps = steps?.length ? steps : ['요청을 정리하는 중입니다…', '작품 맥락을 읽는 중입니다…', '답변을 쓰는 중입니다…'];
+  const progressSteps = steps?.length ? steps : ['작품 맥락을 읽는 중입니다…', '필요한 항목을 정리하는 중입니다…', '결과를 작성하는 중입니다…'];
   let index = 0;
   textNode.textContent = progressSteps[index];
   const timer = window.setInterval(() => {
@@ -1648,7 +1648,7 @@ async function handleNextEpisode(event) {
     '현재 화 원고와 설정 단서를 읽는 중입니다…',
     '이어질 장면의 목표와 톤을 맞추는 중입니다…',
     '원고를 작성하고 저장 준비 중입니다…',
-  ], { title: '집필 Agent가 현재 화를 쓰고 있습니다' });
+  ], { title: '현재 화를 작성하고 있습니다' });
   try {
     const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/current-episode`, {
       method: 'POST',
@@ -1695,7 +1695,7 @@ function renderEpisodeCard(writing) {
         <div class="writing-actions writing-save-line">
           <label class="writing-note-inline">
             <span class="visually-hidden">저장 메모</span>
-            <input id="writing-note-${escapeHtml(writing.id)}" value="사용자 원고 저장" />
+            <input id="writing-note-${escapeHtml(writing.id)}" value="원고 저장" />
           </label>
           <button type="button" data-save-writing-id="${escapeHtml(writing.id)}">원고 저장</button>
           <span id="writing-save-status-${escapeHtml(writing.id)}" class="muted">버전 ${writing.revision || 1}</span>
@@ -1714,7 +1714,7 @@ function renderWritingAssistant(writing) {
   if (!target) return;
   if (!writing) {
     target.innerHTML = `
-      <b>선택한 화 보조 도구</b>
+      <b>현재 화 도구</b>
     `;
     return;
   }
@@ -1737,34 +1737,34 @@ function renderWritingOntologyLoop(writing) {
       state: 'done',
     },
     {
-      label: '설정 추출',
-      detail: pending.length ? `이 화 후보 ${pending.length}개` : '추출 실행 전',
+      label: '변화 감지',
+      detail: pending.length ? `검토 ${pending.length}개` : '점검 전',
       state: pending.length ? 'warn' : 'ready',
     },
     {
-      label: '후보 검토',
-      detail: pending.length ? '승인/반려 필요' : '대기 없음',
+      label: '변화 검토',
+      detail: pending.length ? '확정 필요' : '항목 없음',
       state: pending.length ? 'warn' : 'done',
     },
     {
-      label: '설정 기반 집필',
-      detail: hasContext ? `설정 ${impact.referenced_entities?.length || 0} · 단서 ${hooks.length}` : '맥락 보강 필요',
+      label: '이어쓰기',
+      detail: hasContext ? `설정 ${impact.referenced_entities?.length || 0} · 단서 ${hooks.length}` : '맥락 보강',
       state: hasContext ? 'ready' : 'warn',
     },
   ];
   return `
-    <section class="writing-loop-card" aria-label="AI 설정 집필 루프">
+    <section class="writing-loop-card" aria-label="현재 화 작업 흐름">
       <div class="writing-loop-head">
-        <span class="badge">AI 설정 루프</span>
-        <strong>원고 → 설정 → 집필</strong>
+        <span class="badge">작업 흐름</span>
+        <strong>현재 화 상태</strong>
       </div>
       <div class="writing-loop-steps">
         ${steps.map(renderWritingLoopStep).join('')}
       </div>
       <div class="assistant-quick-actions">
-        <button type="button" class="micro-button" data-consistency-check-id="${escapeHtml(writing.id)}">모순 검사</button>
-        <button type="button" class="micro-button" data-ontology-extract-id="${escapeHtml(writing.id)}">설정 추출</button>
-        <button type="button" class="micro-button secondary-button" data-open-current-writing-id="${escapeHtml(writing.id)}">설정 기반 집필</button>
+        <button type="button" class="micro-button" data-consistency-check-id="${escapeHtml(writing.id)}">흐름 점검</button>
+        <button type="button" class="micro-button" data-ontology-extract-id="${escapeHtml(writing.id)}">변화 감지</button>
+        <button type="button" class="micro-button secondary-button" data-open-current-writing-id="${escapeHtml(writing.id)}">이어쓰기</button>
       </div>
     </section>
   `;
@@ -1784,9 +1784,9 @@ function renderWritingContextDeck(writing) {
   const pending = pendingCandidatesForWriting(writing);
   const hooks = activeStoryHooksForWriting(writing).slice(0, 4);
   return `
-    <section class="writing-context-deck" aria-label="선택 화 설정 맥락">
+    <section class="writing-context-deck" aria-label="현재 화 설정 맥락">
       <div class="context-deck-header">
-        <strong>선택 화 맥락</strong>
+        <strong>현재 화 맥락</strong>
         <span>${writing.chapter ?? writing.episode ?? '-'}장 기준</span>
       </div>
       <div class="context-deck-grid">
@@ -1796,7 +1796,7 @@ function renderWritingContextDeck(writing) {
           ...(impact.knowledge_changes || []).map(item => `${item.knower_name}: ${item.fact}`),
         ], item => item)}
         ${renderContextDeckPanel('미해결 단서', hooks, hook => `${hook.title || hook.description}${hook.planned_resolution_episode ? ` · ${hook.planned_resolution_episode}화 전후` : ''}`)}
-        ${renderContextDeckPanel('검토 후보', pending, candidate => `${candidate.target_type} · ${candidate.target_name}`)}
+        ${renderContextDeckPanel('검토 항목', pending, candidate => `${candidate.target_type} · ${candidate.target_name}`)}
       </div>
     </section>
   `;
@@ -1817,7 +1817,7 @@ function renderEpisodeSupportCard(writing) {
   return `
     <div class="assistant-selected-writing">
       <span class="selected-episode-label">${formatWritingFileName(writing)}</span>
-      <h3>선택한 화 보조 도구</h3>
+      <h3>현재 화 도구</h3>
       <p class="muted">연결 장면: ${escapeHtml(sceneDisplayName(writing.scene_id))}</p>
       <div class="episode-metrics assistant-metrics">
         <span>설정 ${writing.impact?.referenced_entities?.length || 0}</span>
@@ -1827,50 +1827,50 @@ function renderEpisodeSupportCard(writing) {
       ${renderWritingOntologyLoop(writing)}
       ${renderWritingContextDeck(writing)}
       <details class="paragraph-editor-card assistant-tool-card assistant-tool-details">
-        <summary>AI 수정</summary>
+        <summary>문장 다듬기</summary>
         <div class="tool-detail-body">
         <label>
-          수정 지시
-          <textarea id="paragraph-instruction-${escapeHtml(writing.id)}" rows="4" placeholder="예: 시온의 동요를 더 선명하게 하고, 새 설정 변화가 있으면 후보로 분리"></textarea>
+          수정 방향
+          <textarea id="paragraph-instruction-${escapeHtml(writing.id)}" rows="4" placeholder="예: 시온의 동요를 더 선명하게 하고, 새 설정 변화가 있으면 검토 항목으로 정리"></textarea>
         </label>
         <div class="sequence-strip compact-sequence">
-          <span>현재 설정 기반 흐름 구성</span>
+          <span>작품 맥락 확인</span>
           <span>원고 작성</span>
           <span>설정 변화 확인</span>
         </div>
         <div class="writing-actions">
-          <button type="button" data-paragraph-edit-id="${escapeHtml(writing.id)}">AI 수정 미리보기</button>
+          <button type="button" data-paragraph-edit-id="${escapeHtml(writing.id)}">수정 미리보기</button>
           <button type="button" class="secondary-button" data-paragraph-apply-id="${escapeHtml(writing.id)}">적용</button>
           <button type="button" class="secondary-button" data-paragraph-cancel-id="${escapeHtml(writing.id)}">취소</button>
         </div>
-        <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">수정 지시를 입력하면 원고 전체와 현재 설정을 기준으로 변경안을 만듭니다.</div>
+        <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">수정 방향을 입력하면 원고 전체와 현재 설정을 기준으로 변경안을 만듭니다.</div>
         </div>
       </details>
       <details class="paragraph-editor-card assistant-tool-card assistant-tool-details">
-        <summary>모순 검사</summary>
+        <summary>연속성 점검</summary>
         <div class="tool-detail-body">
         <div class="writing-actions">
-          <button type="button" data-consistency-check-id="${escapeHtml(writing.id)}">모순 검사 실행</button>
+          <button type="button" data-consistency-check-id="${escapeHtml(writing.id)}">흐름 점검</button>
         </div>
-        <div id="consistency-check-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 저장/설정 감지 전후에 누르면 현재 화의 흐름과 설정 충돌을 빠르게 확인합니다.</div>
+        <div id="consistency-check-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 저장 전후에 현재 화의 흐름과 설정 충돌을 빠르게 확인합니다.</div>
         </div>
       </details>
       <details class="paragraph-editor-card assistant-tool-card assistant-tool-details">
-        <summary>설정 변화 감지</summary>
+        <summary>설정 변화</summary>
         <div class="tool-detail-body">
         <label>
-          감지 지시
-          <textarea id="ontology-extract-instruction-${escapeHtml(writing.id)}" rows="3" placeholder="예: 신규 인물·관계·지식·상태 변화와 모순만 후보로 분리"></textarea>
+          점검 기준
+          <textarea id="ontology-extract-instruction-${escapeHtml(writing.id)}" rows="3" placeholder="예: 신규 인물·관계·지식·상태 변화와 충돌만 검토 항목으로 정리"></textarea>
         </label>
         <div class="sequence-strip compact-sequence">
-          <span>회차 원고 읽기</span>
+          <span>현재 화 읽기</span>
           <span>기존 설정과 비교</span>
-          <span>승인할 후보만 분리</span>
+          <span>검토 항목 정리</span>
         </div>
         <div class="writing-actions">
-          <button type="button" data-ontology-extract-id="${escapeHtml(writing.id)}">설정 변화 감지</button>
+          <button type="button" data-ontology-extract-id="${escapeHtml(writing.id)}">변화 점검</button>
         </div>
-        <div id="ontology-extract-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 입력/수정 후 누르면 승인 가능한 설정 업데이트 후보로 분리합니다.</div>
+        <div id="ontology-extract-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">원고 입력/수정 후 누르면 검토할 설정 변화를 정리합니다.</div>
         </div>
       </details>
       <details class="manuscript-preview assistant-tool-card assistant-tool-details">
@@ -2142,7 +2142,7 @@ function renderMarketWorkflowResult(payload) {
         <div class="list-block"><strong>비트</strong><ul>${payload.writing_strategy.beats.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul></div>
       </div>
       <div class="card workflow-card">
-        <div class="workflow-head"><span class="badge">설정 기반 집필</span><strong>원고 초안</strong></div>
+        <div class="workflow-head"><span class="badge">원고 작성</span><strong>초안</strong></div>
         <h3>${escapeHtml(payload.draft.title)}</h3>
         <p class="muted">${escapeHtml(payload.draft.summary)}</p>
         <div class="prose-block">${formatMultiline(payload.draft.draft)}</div>
@@ -2255,9 +2255,9 @@ function renderWorkspaceChatResult(payload, userPrompt, { stream = false } = {})
   workspaceChatHistory.push({ role: 'assistant', content: payload.answer });
   document.getElementById('workspace-chat-meta').textContent = `참조: ${escapeHtml(payload.context_summary)} · 사용 모델: ${payload.model}`;
   resultNode.insertAdjacentHTML('afterbegin', `
-    <div class="chat-message user-message"><strong>사용자</strong><p>${escapeHtml(userPrompt)}</p></div>
+    <div class="chat-message user-message"><strong>질문</strong><p>${escapeHtml(userPrompt)}</p></div>
     <div class="chat-message assistant-message">
-      <strong>AI 피드백</strong>
+      <strong>기획 메모</strong>
       <p data-stream-target="workspace-chat-answer">${stream ? '' : escapeHtml(payload.answer)}</p>
       <div class="list-block"><strong>추가 후보</strong>${payload.proposed_additions?.length ? `<ul>${payload.proposed_additions.map(item => `<li>${escapeHtml(item.kind)} · ${escapeHtml(item.target)} — ${escapeHtml(item.detail)}</li>`).join('')}</ul>` : '<p class="muted">추가 후보 없음</p>'}</div>
       <div class="list-block"><strong>다음 질문</strong>${payload.follow_up_questions?.length ? `<ul>${payload.follow_up_questions.map(v => `<li>${escapeHtml(v)}</li>`).join('')}</ul>` : '<p class="muted">제안 질문 없음</p>'}</div>
@@ -2281,12 +2281,12 @@ async function handleWorkspaceChat(event) {
     conversation_history: workspaceChatHistory.slice(-8),
   };
   button.disabled = true;
-  button.textContent = '답변 생성 중…';
+  button.textContent = '상담 중…';
   const stopProgress = streamAgentProgress(resultNode, [
-    '요청과 최근 대화를 읽는 중입니다…',
-    '현재 워크스페이스 설정을 함께 확인하는 중입니다…',
-    '답변을 작성하는 중입니다…',
-  ], { title: 'Agent가 답변을 준비하고 있습니다' });
+    '최근 대화와 작품 맥락을 읽는 중입니다…',
+    '현재 설정을 확인하는 중입니다…',
+    '기획 메모를 작성하는 중입니다…',
+  ], { title: '기획 메모를 준비하고 있습니다' });
   try {
     const response = await fetch('/api/ai/workspaces/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json();
@@ -2297,10 +2297,10 @@ async function handleWorkspaceChat(event) {
     document.getElementById('workspace-chat-prompt').value = '';
   } catch (error) {
     stopProgress();
-    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">피드백/Q&A 실패: ${escapeHtml(String(error))}</div>`);
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">상담 실패: ${escapeHtml(String(error))}</div>`);
   } finally {
     button.disabled = false;
-    button.textContent = '이어서 묻기';
+    button.textContent = '상담하기';
   }
 }
 
@@ -2311,14 +2311,14 @@ function renderOntologyAgentResult(payload, userPrompt, { stream = false } = {})
     { role: 'user', content: userPrompt },
     { role: 'assistant', content: payload.answer },
   ];
-  document.getElementById('ontology-agent-meta').textContent = `전체 설정 전달 · 후보 ${payload.extracted_candidates?.length || 0}개 분리`;
+  document.getElementById('ontology-agent-meta').textContent = `검토 항목 ${payload.extracted_candidates?.length || 0}개`;
   resultNode.insertAdjacentHTML('afterbegin', `
-    <div class="chat-message user-message"><strong>사용자</strong><p>${escapeHtml(userPrompt)}</p></div>
+    <div class="chat-message user-message"><strong>입력</strong><p>${escapeHtml(userPrompt)}</p></div>
     <div class="chat-message assistant-message">
-      <strong>설정 Agent</strong>
+      <strong>설정 메모</strong>
       <p data-stream-target="ontology-agent-answer">${stream ? '' : escapeHtml(payload.answer)}</p>
       <div class="sequence-strip compact-sequence">${(payload.workflow || []).map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
-      <div class="list-block"><strong>추출된 업데이트 후보</strong>${payload.extracted_candidates?.length ? `<ul>${payload.extracted_candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">추출 후보 없음</p>'}</div>
+      <div class="list-block"><strong>검토할 변화</strong>${payload.extracted_candidates?.length ? `<ul>${payload.extracted_candidates.map(candidate => `<li>${escapeHtml(candidate.target_type)} · ${escapeHtml(candidate.target_name)} — ${escapeHtml(candidate.description || '')}</li>`).join('')}</ul>` : '<p class="muted">변화 없음</p>'}</div>
     </div>
   `);
   if (payload.extracted_candidates?.length) {
@@ -2342,13 +2342,13 @@ async function handleOntologyAgentChat(event) {
     conversation_history: ontologyAgentHistory.slice(-8),
   };
   button.disabled = true;
-  button.textContent = '설정 분석 중…';
-  document.getElementById('ontology-agent-meta').textContent = '전체 설정을 전달하고 후보를 분리 중입니다…';
+  button.textContent = '정리 중…';
+  document.getElementById('ontology-agent-meta').textContent = '작품 설정을 확인하는 중입니다…';
   const stopProgress = streamAgentProgress(resultNode, [
-    '전체 설정과 최근 대화를 묶는 중입니다…',
+    '현재 설정과 최근 대화를 확인하는 중입니다…',
     '관계·사건·지식 흐름을 확인하는 중입니다…',
-    '답변과 설정 업데이트 후보를 나누는 중입니다…',
-  ], { title: '설정 Agent가 작업 중입니다' });
+    '검토할 변화를 정리하는 중입니다…',
+  ], { title: '설정을 정리하고 있습니다' });
   try {
     const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/ontology-agent/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json();
@@ -2359,10 +2359,10 @@ async function handleOntologyAgentChat(event) {
     promptNode.value = '';
   } catch (error) {
     stopProgress();
-    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">설정 Agent 실패: ${escapeHtml(String(error))}</div>`);
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">설정 보강 실패: ${escapeHtml(String(error))}</div>`);
   } finally {
     button.disabled = false;
-    button.textContent = '설정 Agent와 대화';
+    button.textContent = '설정 보강';
   }
 }
 
@@ -2408,7 +2408,7 @@ async function handleGenerate(event) {
   button.disabled = true;
   button.textContent = '생성 중…';
   document.getElementById('generator-meta').textContent = '';
-  resultNode.innerHTML = '<div class="card">Codex가 초안을 생성하고 있습니다…</div>';
+  resultNode.innerHTML = '<div class="card">초안을 생성하고 있습니다…</div>';
   try {
     const response = await fetch('/api/ai/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json();

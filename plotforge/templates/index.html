@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{ project_name }} · {{ page_title }}</title>
-    <link rel="stylesheet" href="/static/styles.css?v=setting-index-20260517" />
+    <link rel="stylesheet" href="/static/styles.css?v=product-copy-20260517" />
   </head>
   <body>
     <div class="plotforge-ide-shell">
@@ -45,7 +45,7 @@
           <button class="main-tab active" data-tab-target="writing" type="button" aria-selected="true">집필 작업실</button>
           <button class="main-tab" data-tab-target="ai" type="button" aria-selected="false">AI 집필</button>
           <button class="main-tab" data-tab-target="analysis" type="button" aria-selected="false">변화 분석</button>
-          <span class="tab-hint">선택한 탭만 표시</span>
+          <span class="tab-hint">현재 작업만 보기</span>
         </nav>
 
       </aside>
@@ -67,7 +67,7 @@
         <div class="workspace-create-entry card">
           <div>
             <strong>새 작품이 필요하세요?</strong>
-            <p class="muted">작품 선택 탭 안에서 바로 AI 세계관 설계 패널을 열어 새 워크스페이스를 만들 수 있습니다.</p>
+            <p class="muted">작품 선택 탭 안에서 새 작품 설정안을 만들고 작업실로 전환할 수 있습니다.</p>
           </div>
           <button type="button" data-open-workspace-create>새 작품 만들기</button>
         </div>
@@ -77,9 +77,9 @@
         <div class="section-head">
           <div>
             <h2>새 워크스페이스 만들기</h2>
-            <p class="muted">짧은 아이디어를 AI 세계관 설계로 확장한 뒤, 설계안 적용 버튼으로 바로 새 작품 작업실을 만듭니다.</p>
+            <p class="muted">짧은 아이디어를 작품 설정안으로 확장한 뒤 바로 작업실로 전환합니다.</p>
           </div>
-          <div class="status-pill">장르/독자 약속 → 세계 규칙 → 인물·세력·장소 → 초기 설정집 → 오프닝 후킹</div>
+          <div class="status-pill">작품 설정안</div>
         </div>
         <div class="generator-grid workspace-create-grid">
           <form id="workspace-design-form" class="generator-form">
@@ -90,44 +90,44 @@
               <span>4 적용</span>
             </div>
             <label>
-              AI 세계관 설계 브리프
+              작품 브리프
               <textarea id="workspace-design-prompt" rows="7" placeholder="예: 기억을 거래하는 항구 도시에서 실종된 계약서를 추적하는 어반 판타지 미스터리"></textarea>
             </label>
             <label>
               모델
               <select id="workspace-design-model"></select>
             </label>
-            <button id="workspace-design-button" type="submit">AI 세계관 설계</button>
+            <button id="workspace-design-button" type="submit">설정안 만들기</button>
           </form>
           <div>
             <div id="workspace-design-meta" class="muted"></div>
             <div id="workspace-design-result" class="stack">
-              <div class="card ghost-card">아이디어를 입력하면 새 워크스페이스의 제목, 전제, 인물, 세력, 장소, 초기 지식, 오프닝 후킹이 카드로 정리됩니다.</div>
+              <div class="card ghost-card">아이디어를 입력하면 제목, 전제, 인물, 세력, 장소, 초기 지식, 오프닝 장면이 정리됩니다.</div>
             </div>
           </div>
         </div>
         <div class="chat-assistant-card card">
           <div class="section-head compact-section-head">
             <div>
-              <h3>AI 피드백/Q&A</h3>
-              <p class="muted">이전 생성 결과와 현재 워크스페이스를 기반으로 질문하거나 내용 추가를 요청합니다.</p>
+              <h3>기획 상담</h3>
+              <p class="muted">설정안과 현재 작품 정보를 기준으로 보완점을 정리합니다.</p>
             </div>
-            <span class="status-pill">재생성 아님 · 이어서 대화</span>
+            <span class="status-pill">작품 맥락 유지</span>
           </div>
           <form id="workspace-chat-form" class="chat-form">
             <label>
-              질문/피드백
+              상담 내용
               <textarea id="workspace-chat-prompt" rows="4" placeholder="예: 방금 만든 세계관에 금기 규칙을 3개 더 추가해줘. 기존 인물 관계와 충돌하지 않게."></textarea>
             </label>
             <label>
               모델
               <select id="workspace-chat-model"></select>
             </label>
-            <button id="workspace-chat-button" type="submit">이어서 묻기</button>
+            <button id="workspace-chat-button" type="submit">상담하기</button>
           </form>
           <div id="workspace-chat-meta" class="muted"></div>
           <div id="workspace-chat-result" class="chat-thread stack">
-            <div class="ghost-card">AI가 만든 설계안, 집필 초안, 현재 워크스페이스를 참조해 Q&A와 추가 후보를 이어서 보여줍니다.</div>
+            <div class="ghost-card">현재 작품의 설정안과 원고 맥락을 바탕으로 보완 제안과 후속 질문을 정리합니다.</div>
           </div>
         </div>
       </section>
@@ -151,28 +151,28 @@
       <section id="ontology-agent-section" class="panel ai-panel tab-panel is-hidden" data-tab-panel="ontology">
         <div class="section-head">
           <div>
-            <h2>설정 추가 AI Agent</h2>
-            <p class="muted">AI 집필 탭의 설정 생성 흐름을 설정/관계 탭으로 옮겼습니다. 전체 설정과 대화 기록을 함께 전달해 이어지는 설정을 구성하고, 답변에서 업데이트 후보를 추출합니다.</p>
+            <h2>설정 보강</h2>
+            <p class="muted">현재 작품 설정을 기준으로 인물, 세력, 장소, 관계, 지식 변화를 정리합니다.</p>
           </div>
-          <div class="status-pill">현재 설정 기반 흐름 구성 → 후보 분리 → 승인</div>
+          <div class="status-pill">변화 정리</div>
         </div>
         <div class="generator-grid ontology-agent-grid">
           <form id="ontology-agent-form" class="generator-form">
             <label>
-              추가/수정하고 싶은 설정
+              보강할 설정
               <textarea id="ontology-agent-prompt" rows="7" placeholder="예: 익명 편지의 발신자를 왕실 서기관으로 추가하고, 시온이 독살 정황을 은폐했다는 관계를 후보로 검토해줘."></textarea>
             </label>
             <label>
               모델
-              <select id="ontology-agent-model" class="visually-hidden-select" aria-label="설정 Agent 모델"></select>
-              <div id="ontology-agent-model-buttons" class="model-choice-row" role="radiogroup" aria-label="설정 Agent 모델 선택"></div>
+              <select id="ontology-agent-model" class="visually-hidden-select" aria-label="설정 모델"></select>
+              <div id="ontology-agent-model-buttons" class="model-choice-row" role="radiogroup" aria-label="설정 모델 선택"></div>
             </label>
-            <button id="ontology-agent-button" type="submit">설정 Agent와 대화</button>
+            <button id="ontology-agent-button" type="submit">설정 보강</button>
           </form>
           <div>
             <div id="ontology-agent-meta" class="muted"></div>
             <div id="ontology-agent-result" class="chat-thread stack">
-              <div class="card ghost-card">현재 작품의 인물·세력·장소·관계·지식·사건과 화별 원고 요약을 항상 함께 전달합니다. Agent 답변 뒤에는 승인 가능한 설정 업데이트 후보가 자동으로 분리됩니다.</div>
+              <div class="card ghost-card">현재 작품의 설정과 원고 맥락을 함께 읽고, 검토할 변화만 별도로 정리합니다.</div>
             </div>
           </div>
         </div>
@@ -187,9 +187,9 @@
         <div class="section-head">
           <div>
             <h2>설정 업데이트 후보</h2>
-            <p class="muted">AI/편집자가 제안한 변화는 바로 DB에 반영하지 않고, 검토 대기 후보만 보여줍니다. 승인/반려한 항목은 이 목록에서 제거됩니다.</p>
+            <p class="muted">확정 전 변화만 모아 보여줍니다. 승인하거나 반려한 항목은 목록에서 제거됩니다.</p>
           </div>
-          <div class="status-pill">검토 대기만 표시</div>
+          <div class="status-pill">검토 항목</div>
         </div>
         <div id="ontology-candidates" class="candidate-list"></div>
       </section>
@@ -197,8 +197,8 @@
       <section class="panel ai-panel tab-panel is-hidden" data-tab-panel="ai">
         <div class="section-head">
           <div>
-            <h2>Codex 집필/설정 생성</h2>
-            <p class="muted">Hermes에 로그인된 ChatGPT Codex OAuth 세션을 재사용해 설정과 장면 초안을 생성합니다.</p>
+            <h2>초안 생성</h2>
+            <p class="muted">현재 작품 설정을 참고해 장면 초안과 설정 메모를 작성합니다.</p>
           </div>
           <div id="codex-status" class="status-pill">연결 확인 중…</div>
         </div>
@@ -215,7 +215,7 @@
               <select id="model" name="model"></select>
             </label>
             <label>
-              요청 내용
+              작성 브리프
               <textarea id="prompt" name="prompt" rows="8" placeholder="예: 왕위 계승 전쟁과 혈통 비밀이 얽힌 판타지 왕국 설정을 설계해줘."></textarea>
             </label>
             <div id="scene-fields" class="scene-fields hidden">
@@ -256,7 +256,7 @@
               <select id="workflow-model" name="model"></select>
             </label>
             <label>
-              추가 집필 지시
+              집필 방향
               <textarea id="workflow-prompt" name="prompt" rows="8" placeholder="예: 아린의 죄책감과 시온의 동요를 더 강하게 드러내고, 반전의 씨앗을 마지막 문단에 남겨줘."></textarea>
             </label>
             <button id="workflow-button" type="submit">워크플로우 실행</button>
@@ -274,7 +274,7 @@
             <h2>시장 조사 기반 집필 시퀀스</h2>
             <p class="muted">시장 조사 에이전트가 독자·장르 메타데이터를 확보하고, 현재 설정을 바탕으로 원고를 쓴 뒤, 편집자 에이전트가 퇴고 방향과 설정 업데이트 후보를 정리합니다.</p>
           </div>
-          <div class="status-pill">시장 조사 → 집필 전략 → 설정 기반 집필 → 편집/업데이트</div>
+          <div class="status-pill">독자 분석 · 원고 전략 · 퇴고</div>
         </div>
         <div class="generator-grid">
           <form id="market-workflow-form" class="generator-form">
@@ -287,7 +287,7 @@
               <select id="market-workflow-model" name="model"></select>
             </label>
             <label>
-              조사/집필 지시
+              원고 방향
               <textarea id="market-workflow-prompt" name="prompt" rows="8" placeholder="예: 2화의 후킹을 강화하되, 아린이 혈통 비밀을 너무 빨리 확신하지 않도록 개정해줘."></textarea>
             </label>
             <button id="market-workflow-button" type="submit">시퀀스 실행</button>
@@ -309,7 +309,7 @@
             <h2>현재 화 작성</h2>
             <p class="muted">현재 화 원고, 현재 설정 상태, 미해결 설정 단서를 바탕으로 이어 쓸 내용을 만들고 바로 원고 목록에 저장합니다.</p>
           </div>
-          <div class="status-pill">현재 화 원고 → 맥락 → 이어쓰기 저장</div>
+          <div class="status-pill">맥락 유지</div>
         </div>
         <div class="next-episode-grid">
           <form id="next-episode-form" class="generator-form">
@@ -353,7 +353,7 @@
           <span>작가 보조 패널</span>
         </div>
         <div id="writing-assistant-tools" class="assistant-card writing-assistant-tools">
-          <b>선택한 화 보조 도구</b>
+          <b>현재 화 도구</b>
         </div>
         <div class="assistant-card">
           <b>장면</b>
@@ -369,10 +369,10 @@
         <span>PlotForge 작가 IDE</span>
         <span id="ide-status-workspace">작품 로딩 중</span>
         <span id="ide-status-writing">원고 선택 대기</span>
-        <span id="ide-status-candidates">설정 후보 확인 중</span>
+        <span id="ide-status-candidates">검토 항목 확인 중</span>
       </footer>
     </div>
 
-    <script src="/static/app.js?v=setting-index-20260517" defer></script>
+    <script src="/static/app.js?v=product-copy-20260517" defer></script>
   </body>
 </html>

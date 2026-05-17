@@ -606,6 +606,10 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "회차 선택" not in combined
     assert "선택 회차" not in combined
     assert "설정 관계 한눈에" in html
+    assert "설정 운영" in combined
+    assert "설정, 관계, 지식, 장면 검색" in combined
+    assert "설정 인덱스" in combined
+    assert "핵심 요약" in combined
     assert "관계와 소속" in combined
     assert "사건과 장면 연결" in combined
     assert "설정 목록" in combined
@@ -618,6 +622,13 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "setting-focus-lens" in script
     assert "setting-focus-chip" in script
     assert "setting-lens-spoke" in script
+    assert "setting-command-center" in script
+    assert "setting-map-search" in script
+    assert "data-setting-map-filter" in script
+    assert "renderSettingIndex" in script
+    assert "setting-index-row" in script
+    assert "filterSettingMapItems" in script
+    assert "buildSelectedSettingContext" in script
     assert "data-setting-focus-id" in script
     assert "그래프 캔버스" not in html
     assert "노드 상세" not in html
@@ -743,6 +754,12 @@ def test_mobile_ui_has_sticky_quick_navigation_and_touch_safe_layout() -> None:
     assert 'overflow-x: auto' in styles
     assert 'renderSettingMap' in script
     assert 'setting-overview-flow' in script
+    assert 'setting-command-center' in script
+    assert 'setting-index-section' in script
+    assert 'setting-index-table' in styles
+    assert 'setting-index-row' in styles
+    assert 'setting-filter-button' in styles
+    assert 'setting-ops-grid' in styles
     assert 'setting-relationship-row' in script
     assert 'setting-event-row' in script
     assert 'setting-focus-lens' in script
@@ -814,6 +831,35 @@ def test_writer_ide_activity_bar_and_episode_list_are_real_navigation() -> None:
     assert "원고 열기" not in combined
     assert "writing.summary" not in script
     assert "의미없는 장식" not in combined
+
+
+def test_selected_episode_surfaces_ai_ontology_writing_loop() -> None:
+    client = TestClient(create_app())
+
+    html = client.get("/").text
+    script = client.get("/static/app.js").text
+    styles = client.get("/static/styles.css").text
+    combined = html + "\n" + script + "\n" + styles
+
+    assert 'id="ide-context-bar"' in html
+    assert 'id="ide-status-workspace"' in html
+    assert 'id="ide-status-writing"' in html
+    assert 'id="ide-status-candidates"' in html
+    assert "renderIdeContextBar" in script
+    assert "pendingCandidatesForWriting" in script
+    assert "activeStoryHooksForWriting" in script
+    assert "renderWritingOntologyLoop" in script
+    assert "renderWritingContextDeck" in script
+    assert "AI 설정 루프" in script
+    assert "원고 → 설정 → 집필" in script
+    assert "data-open-current-writing-id" in script
+    assert "setActionButtonsLoading" in script
+    assert ".ide-context-bar" in styles
+    assert ".writing-loop-card" in styles
+    assert ".writing-loop-step.warn" in styles
+    assert ".writing-context-deck" in styles
+    assert ".context-deck-grid" in styles
+    assert "상용화" not in combined
 
 
 def test_writing_workspace_uses_left_explorer_instead_of_center_episode_picker() -> None:

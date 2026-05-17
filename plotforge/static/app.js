@@ -8,6 +8,8 @@ let selectedWritingId = null;
 let lastAiArtifact = null;
 let workspaceChatHistory = [];
 let ontologyAgentHistory = [];
+let settingMapQuery = '';
+let settingMapFilter = 'all';
 
 const SUMMARY_LABELS = {
   entity_count: '설정 수',
@@ -16,6 +18,70 @@ const SUMMARY_LABELS = {
   event_count: '사건 수',
   scene_count: '장면 수',
 };
+
+function currentWriting() {
+  return (workspacePayload?.writings || []).find(writing => writing.id === selectedWritingId) || null;
+}
+
+function writingEpisodeNumber(writing) {
+  return Number(writing?.episode ?? writing?.chapter ?? 0);
+}
+
+function candidateBelongsToWriting(candidate, writing) {
+  if (!candidate || !writing) return false;
+  if (candidate.writing_id && candidate.writing_id === writing.id) return true;
+  const candidateEpisode = Number(candidate.episode ?? 0);
+  return candidateEpisode > 0 && candidateEpisode === writingEpisodeNumber(writing);
+}
+
+function pendingCandidatesForWriting(writing) {
+  return (workspacePayload?.ontology_candidates || [])
+    .filter(candidate => (candidate.status || 'pending') === 'pending' && candidateBelongsToWriting(candidate, writing));
+}
+
+function pendingCandidatesTotal() {
+  return (workspacePayload?.ontology_candidates || [])
+    .filter(candidate => (candidate.status || 'pending') === 'pending').length;
+}
+
+function activeStoryHooksForWriting(writing) {
+  const episode = writingEpisodeNumber(writing);
+  return (workspacePayload?.story_hooks || [])
+    .filter(hook => !['resolved', 'dropped'].includes(hook.status))
+    .filter(hook => {
+      const related = hook.related_writings || [];
+      if (!related.length) return true;
+      return related.some(item => {
+        if (typeof item === 'string') return item === writing?.id;
+        return item.id === writing?.id || Number(item.episode ?? item.chapter ?? 0) === episode;
+      });
+    });
+}
+
+function renderIdeContextBar() {
+  const writing = currentWriting();
+  const contextNode = document.getElementById('ide-context-bar');
+  const workspaceName = workspacePayload?.project?.name || '작품 로딩 중';
+  const writingLabel = writing ? formatWritingFileName(writing) : '원고 선택 대기';
+  const pendingForWriting = writing ? pendingCandidatesForWriting(writing).length : 0;
+  const pendingTotal = pendingCandidatesTotal();
+  if (contextNode) {
+    contextNode.innerHTML = `
+      <span class="context-crumb context-project">${escapeHtml(workspaceName)}</span>
+      <span class="context-separator">/</span>
+      <span class="context-crumb">${escapeHtml(writingLabel)}</span>
+      <span class="context-metric">설정 ${workspacePayload?.summary?.entity_count ?? 0}</span>
+      <span class="context-metric ${pendingTotal ? 'warn' : 'ok'}">대기 후보 ${pendingTotal}</span>
+      <span class="context-metric ${pendingForWriting ? 'warn' : 'ok'}">이 화 ${pendingForWriting}</span>
+    `;
+  }
+  const workspaceStatus = document.getElementById('ide-status-workspace');
+  const writingStatus = document.getElementById('ide-status-writing');
+  const candidateStatus = document.getElementById('ide-status-candidates');
+  if (workspaceStatus) workspaceStatus.textContent = workspaceName;
+  if (writingStatus) writingStatus.textContent = writing ? `${writing.episode ?? writing.chapter}화 · 버전 ${writing.revision || 1}` : '원고 선택 대기';
+  if (candidateStatus) candidateStatus.textContent = `검토 대기 ${pendingTotal}개 · 선택 화 ${pendingForWriting}개`;
+}
 
 async function loadWorkspaceIndex() {
   const response = await fetch('/api/workspaces');
@@ -47,6 +113,7 @@ async function loadWorkspace(workspaceId = activeWorkspaceId) {
   renderExplorerWritingList(payload.writings || []);
   renderWritings(payload.writings);
   renderNextEpisodeLoop();
+  renderIdeContextBar();
   initializeSceneDefaults(payload);
 }
 
@@ -170,6 +237,8 @@ function renderExplorerWritingList(writings) {
       activateMainTab('writing');
       renderExplorerWritingList(sorted);
       renderWritings(sorted);
+      renderNextEpisodeLoop();
+      renderIdeContextBar();
       document.getElementById('writings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });
@@ -231,41 +300,55 @@ function renderSettingMap(payload) {
   const events = payload?.events || [];
   const scenes = payload?.scenes || [];
   const writings = payload?.writings || [];
-  const membershipRelations = relations.filter(isMembershipRelation);
-  const personRelations = relations.filter(relation => !isMembershipRelation(relation));
-  const grouped = groupBy(entities, entity => entity.type_label || entity.entity_type || '설정');
-  const focusCandidates = buildLensCandidates(entities, events, relations);
+  const selected = currentWriting();
+  const selectedContext = buildSelectedSettingContext(selected);
+  const filtered = filterSettingMapItems({
+    entities,
+    relations,
+    knowledge,
+    events,
+    scenes,
+    selectedContext,
+    query: settingMapQuery,
+    filter: settingMapFilter,
+  });
+  const membershipRelations = filtered.relations.filter(isMembershipRelation);
+  const personRelations = filtered.relations.filter(relation => !isMembershipRelation(relation));
+  const grouped = groupBy(filtered.entities, entity => entity.type_label || entity.entity_type || '설정');
+  const focusCandidates = buildLensCandidates(filtered.entities, filtered.events, filtered.relations);
   if (!focusedSettingId || !focusCandidates.some(item => item.id === focusedSettingId)) {
     focusedSettingId = focusCandidates[0]?.id || null;
   }
   root.innerHTML = `
     <div class="setting-overview-flow">
+      ${renderSettingCommandCenter(payload, filtered, selected, selectedContext)}
+      ${renderSettingIndex(payload, filtered, selectedContext, writings)}
       <section class="setting-flow-section" aria-label="관계와 소속">
         <div class="setting-map-heading">
           <div>
             <h3>관계와 소속</h3>
             <p class="muted">누구와 누구의 관계, 누가 어디 소속인지 문장처럼 읽습니다.</p>
           </div>
-          <span>관계 ${relations.length}개</span>
+          <span>관계 ${filtered.relations.length}/${relations.length}개</span>
         </div>
         <div class="setting-relation-list">
           ${membershipRelations.length ? `<div class="setting-subtitle">누가 어디 소속</div>${membershipRelations.map(renderSettingRelationCard).join('')}` : ''}
           ${personRelations.length ? `<div class="setting-subtitle">누구와 누구</div>${personRelations.map(renderSettingRelationCard).join('')}` : ''}
-          ${relations.length ? '' : '<div class="ghost-card">등록된 관계가 없습니다.</div>'}
+          ${filtered.relations.length ? '' : '<div class="ghost-card">조건에 맞는 관계가 없습니다.</div>'}
         </div>
       </section>
-      ${renderSettingLens(payload, focusCandidates, focusedSettingId)}
+      ${renderSettingLens({ ...payload, relations: filtered.relations, events: filtered.events, scenes: filtered.scenes, knowledge_facts: filtered.knowledge }, focusCandidates, focusedSettingId)}
       <section class="setting-flow-section" aria-label="사건과 장면 연결">
         <div class="setting-map-heading">
           <div>
             <h3>사건과 장면 연결</h3>
             <p class="muted">누구와 누구의 이벤트가 어디서 일어났고 어떤 장면으로 이어지는지 봅니다.</p>
           </div>
-          <span>${events.length}사건 · ${scenes.length}장면</span>
+          <span>${filtered.events.length}/${events.length}사건 · ${filtered.scenes.length}/${scenes.length}장면</span>
         </div>
         <div class="setting-event-list">
-          ${events.length ? events.map(event => renderSettingEventCard(event, scenes)).join('') : '<div class="ghost-card">등록된 사건이 없습니다.</div>'}
-          ${scenes.length ? [...scenes].sort((a, b) => (a.chapter || 0) - (b.chapter || 0)).map(scene => renderSettingSceneCard(scene, writings)).join('') : ''}
+          ${filtered.events.length ? filtered.events.map(event => renderSettingEventCard(event, filtered.scenes)).join('') : '<div class="ghost-card">조건에 맞는 사건이 없습니다.</div>'}
+          ${filtered.scenes.length ? [...filtered.scenes].sort((a, b) => (a.chapter || 0) - (b.chapter || 0)).map(scene => renderSettingSceneCard(scene, writings)).join('') : ''}
         </div>
       </section>
       <section class="setting-flow-section" aria-label="설정 목록">
@@ -274,10 +357,10 @@ function renderSettingMap(payload) {
             <h3>설정 목록</h3>
             <p class="muted">인물·세력·장소를 한 줄 흐름으로 훑습니다.</p>
           </div>
-          <span>${entities.length}개</span>
+          <span>${filtered.entities.length}/${entities.length}개</span>
         </div>
         <div class="setting-entity-groups">
-          ${Object.entries(grouped).map(([label, items]) => renderSettingEntityGroup(label, items, relations, writings)).join('')}
+          ${Object.entries(grouped).length ? Object.entries(grouped).map(([label, items]) => renderSettingEntityGroup(label, items, filtered.relations, writings)).join('') : '<div class="ghost-card">조건에 맞는 설정이 없습니다.</div>'}
         </div>
       </section>
       <section class="setting-flow-section" aria-label="지식과 비밀">
@@ -286,20 +369,316 @@ function renderSettingMap(payload) {
             <h3>지식과 비밀</h3>
             <p class="muted">누가 무엇을 알고 있는지, 언제부터 유효한지 확인합니다.</p>
           </div>
-          <span>${knowledge.length}개</span>
+          <span>${filtered.knowledge.length}/${knowledge.length}개</span>
         </div>
         <div class="setting-knowledge-list">
-          ${knowledge.length ? knowledge.map(renderSettingKnowledgeCard).join('') : '<div class="ghost-card">등록된 지식이 없습니다.</div>'}
+          ${filtered.knowledge.length ? filtered.knowledge.map(renderSettingKnowledgeCard).join('') : '<div class="ghost-card">조건에 맞는 지식이 없습니다.</div>'}
         </div>
       </section>
     </div>
   `;
+  const search = root.querySelector('#setting-map-search');
+  if (search) {
+    search.addEventListener('input', event => {
+      const cursor = event.target.selectionStart;
+      settingMapQuery = event.target.value;
+      renderSettingMap(workspacePayload);
+      const refreshed = document.getElementById('setting-map-search');
+      refreshed?.focus();
+      refreshed?.setSelectionRange(cursor, cursor);
+    });
+  }
+  root.querySelectorAll('[data-setting-map-filter]').forEach(button => {
+    button.addEventListener('click', () => {
+      settingMapFilter = button.getAttribute('data-setting-map-filter') || 'all';
+      renderSettingMap(workspacePayload);
+    });
+  });
   root.querySelectorAll('[data-setting-focus-id]').forEach(button => {
     button.addEventListener('click', () => {
       focusedSettingId = button.getAttribute('data-setting-focus-id');
       renderSettingMap(workspacePayload);
     });
   });
+}
+
+function buildSelectedSettingContext(writing) {
+  const entityIds = new Set((writing?.impact?.referenced_entities || []).map(item => item.entity_id).filter(Boolean));
+  const factIds = new Set((writing?.impact?.knowledge_changes || []).map(item => item.fact_id).filter(Boolean));
+  const factTexts = new Set((writing?.impact?.knowledge_changes || []).map(item => item.fact).filter(Boolean));
+  const chapter = Number(writing?.chapter ?? writing?.episode ?? 0);
+  return {
+    writing,
+    entityIds,
+    factIds,
+    factTexts,
+    chapter,
+    sceneId: writing?.scene_id || '',
+    body: String(writing?.body || ''),
+  };
+}
+
+function filterSettingMapItems({ entities, relations, knowledge, events, scenes, selectedContext, query, filter }) {
+  const normalizedFilter = filter || 'all';
+  const result = {
+    entities: entities.filter(item => settingMapAllowsType('entity', normalizedFilter) && matchesSettingMapText(item, query) && matchesSelectedSettingContext('entity', item, selectedContext, normalizedFilter)),
+    relations: relations.filter(item => settingMapAllowsType('relation', normalizedFilter) && matchesSettingMapText(item, query) && matchesSelectedSettingContext('relation', item, selectedContext, normalizedFilter)),
+    knowledge: knowledge.filter(item => settingMapAllowsType('knowledge', normalizedFilter) && matchesSettingMapText(item, query) && matchesSelectedSettingContext('knowledge', item, selectedContext, normalizedFilter)),
+    events: events.filter(item => settingMapAllowsType('event', normalizedFilter) && matchesSettingMapText(item, query) && matchesSelectedSettingContext('event', item, selectedContext, normalizedFilter)),
+    scenes: scenes.filter(item => settingMapAllowsType('scene', normalizedFilter) && matchesSettingMapText(item, query) && matchesSelectedSettingContext('scene', item, selectedContext, normalizedFilter)),
+  };
+  if (normalizedFilter === 'selected' && selectedContext.entityIds.size) {
+    const entityById = new Map(entities.map(entity => [entity.id, entity]));
+    for (const relation of result.relations) {
+      [relation.subject_id, relation.object_id].forEach(entityId => {
+        const entity = entityById.get(entityId);
+        if (entity && matchesSettingMapText(entity, query) && !result.entities.some(item => item.id === entity.id)) {
+          result.entities.push(entity);
+        }
+      });
+    }
+  }
+  return result;
+}
+
+function settingMapAllowsType(type, filter) {
+  if (filter === 'all' || filter === 'selected') return true;
+  return type === filter;
+}
+
+function matchesSelectedSettingContext(type, item, context, filter) {
+  if (filter !== 'selected' || !context?.writing) return true;
+  if (type === 'entity') {
+    return context.entityIds.has(item.id) || context.body.includes(item.name);
+  }
+  if (type === 'relation') {
+    return context.entityIds.has(item.subject_id) || context.entityIds.has(item.object_id) || context.body.includes(item.subject_name) || context.body.includes(item.object_name);
+  }
+  if (type === 'knowledge') {
+    return context.factIds.has(item.id) || context.factTexts.has(item.fact) || context.body.includes(item.fact);
+  }
+  if (type === 'event') {
+    return (item.participant_ids || []).some(id => context.entityIds.has(id)) || item.location_id && context.entityIds.has(item.location_id);
+  }
+  if (type === 'scene') {
+    return item.id === context.sceneId || Number(item.chapter ?? 0) === context.chapter;
+  }
+  return true;
+}
+
+function matchesSettingMapText(item, query) {
+  const normalized = normalizeSearchText(query);
+  if (!normalized) return true;
+  return normalizeSearchText(JSON.stringify(item)).includes(normalized);
+}
+
+function normalizeSearchText(value) {
+  return String(value || '').trim().toLocaleLowerCase('ko');
+}
+
+function renderSettingIndex(payload, filtered, selectedContext, writings) {
+  const entities = payload?.entities || [];
+  const entityById = new Map(entities.map(entity => [entity.id, entity]));
+  const visibleEntityIds = new Set(filtered.entities.map(entity => entity.id));
+  for (const relation of filtered.relations) {
+    [relation.subject_id, relation.object_id].forEach(entityId => {
+      if (entityById.has(entityId)) visibleEntityIds.add(entityId);
+    });
+  }
+  for (const fact of filtered.knowledge) {
+    if (entityById.has(fact.knower_id)) visibleEntityIds.add(fact.knower_id);
+    for (const entity of entities) {
+      if (entity.name && String(fact.fact || '').includes(entity.name)) visibleEntityIds.add(entity.id);
+    }
+  }
+  for (const event of filtered.events) {
+    [...(event.participant_ids || []), event.location_id].filter(Boolean).forEach(entityId => {
+      if (entityById.has(entityId)) visibleEntityIds.add(entityId);
+    });
+  }
+  for (const scene of filtered.scenes) {
+    [...(scene.participant_ids || []), scene.pov_character_id, scene.location_id].filter(Boolean).forEach(entityId => {
+      if (entityById.has(entityId)) visibleEntityIds.add(entityId);
+    });
+  }
+  const rows = entities
+    .filter(entity => visibleEntityIds.has(entity.id))
+    .sort((a, b) => {
+      const selectedDelta = Number(isEntityInSelectedContext(b, selectedContext)) - Number(isEntityInSelectedContext(a, selectedContext));
+      if (selectedDelta) return selectedDelta;
+      const typeDelta = (a.type_label || a.entity_type || '').localeCompare(b.type_label || b.entity_type || '', 'ko');
+      if (typeDelta) return typeDelta;
+      return a.name.localeCompare(b.name, 'ko');
+    });
+  const selectedRows = rows.filter(entity => isEntityInSelectedContext(entity, selectedContext)).length;
+  return `
+    <section class="setting-flow-section setting-index-section" aria-label="설정 인덱스">
+      <div class="setting-map-heading">
+        <div>
+          <h3>설정 인덱스</h3>
+          <p class="muted">설정마다 핵심 요약, 관계, 지식, 등장 화를 한 줄로 압축합니다.</p>
+        </div>
+        <span>${rows.length}/${entities.length}개 · 선택 화 ${selectedRows}</span>
+      </div>
+      <div class="setting-index-table" role="table" aria-label="설정 요약 표">
+        <div class="setting-index-head" role="row">
+          <div role="columnheader">설정</div>
+          <div role="columnheader">핵심 요약</div>
+          <div role="columnheader">관계</div>
+          <div role="columnheader">지식</div>
+          <div role="columnheader">등장</div>
+        </div>
+        ${rows.length ? rows.map(entity => renderSettingIndexRow(entity, payload.relations || [], payload.knowledge_facts || [], writings, selectedContext)).join('') : '<div class="ghost-card">조건에 맞는 설정이 없습니다.</div>'}
+      </div>
+    </section>
+  `;
+}
+
+function renderSettingIndexRow(entity, relations, knowledge, writings, selectedContext) {
+  const selected = isEntityInSelectedContext(entity, selectedContext);
+  const relationLabels = relationLabelsForEntity(entity, relations);
+  const knowledgeLabels = knowledgeLabelsForEntity(entity, knowledge);
+  const appearances = writingAppearancesForEntity(entity, writings);
+  const traits = compactEntityTraits(entity);
+  return `
+    <div class="setting-index-row ${selected ? 'is-selected' : ''}" role="row">
+      <div class="setting-index-main" role="cell" data-label="설정">
+        <div class="setting-index-type-line">
+          <span class="badge">${escapeHtml(entity.type_label || entity.entity_type || '설정')}</span>
+          ${selected ? '<span class="setting-index-selected">선택 화</span>' : ''}
+        </div>
+        <strong>${escapeHtml(entity.name)}</strong>
+      </div>
+      <div class="setting-index-summary" role="cell" data-label="핵심 요약">
+        <p>${escapeHtml(trimSettingText(entity.summary || '요약 없음', 72))}</p>
+        ${traits.length ? `<div class="setting-index-traits">${traits.map(item => `<span>${escapeHtml(item)}</span>`).join('')}</div>` : ''}
+      </div>
+      <div class="setting-index-chips" role="cell" data-label="관계">
+        ${renderSettingIndexChips(relationLabels, '관계 없음', 3)}
+      </div>
+      <div class="setting-index-chips" role="cell" data-label="지식">
+        ${renderSettingIndexChips(knowledgeLabels, '지식 없음', 2)}
+      </div>
+      <div class="setting-index-appearance" role="cell" data-label="등장">
+        ${appearances.length ? appearances.map(item => `<span>${escapeHtml(item)}</span>`).join('') : '<span class="setting-index-empty">미등장</span>'}
+      </div>
+    </div>
+  `;
+}
+
+function isEntityInSelectedContext(entity, context) {
+  return Boolean(context?.writing && (context.entityIds.has(entity.id) || (entity.name && context.body.includes(entity.name))));
+}
+
+function relationLabelsForEntity(entity, relations) {
+  return relations
+    .filter(relation => relation.subject_id === entity.id || relation.object_id === entity.id)
+    .map(relation => {
+      const outgoing = relation.subject_id === entity.id;
+      const predicate = relation.predicate_label || predicateLabel(relation.predicate);
+      const targetName = outgoing ? relation.object_name || displayNameForEntity(relation.object_id) : relation.subject_name || displayNameForEntity(relation.subject_id);
+      return outgoing ? `${predicate} ${targetName}` : `${targetName} ${predicate}`;
+    });
+}
+
+function knowledgeLabelsForEntity(entity, knowledge) {
+  return knowledge
+    .filter(fact => fact.knower_id === entity.id || (entity.name && String(fact.fact || '').includes(entity.name)))
+    .map(fact => `${fact.knower_id === entity.id ? '보유' : '관련'}: ${trimSettingText(fact.fact, 34)}`);
+}
+
+function writingAppearancesForEntity(entity, writings) {
+  const episodes = writings
+    .filter(writing => writing.impact?.referenced_entities?.some(item => item.entity_id === entity.id) || (entity.name && String(writing.body || '').includes(entity.name)))
+    .map(writing => Number(writing.episode ?? writing.chapter ?? 0))
+    .filter(episode => episode > 0)
+    .sort((a, b) => a - b);
+  return Array.from(new Set(episodes)).map(episode => `${episode}화`);
+}
+
+function compactEntityTraits(entity) {
+  return [
+    ...(entity.desires || []).slice(0, 1).map(value => `욕망 ${value}`),
+    ...(entity.secrets || []).slice(0, 1).map(value => `비밀 ${value}`),
+    entity.ideology ? `이념 ${entity.ideology}` : '',
+    entity.region ? `지역 ${entity.region}` : '',
+  ].filter(Boolean).slice(0, 3);
+}
+
+function renderSettingIndexChips(items, emptyLabel, limit) {
+  if (!items.length) return `<span class="setting-index-empty">${escapeHtml(emptyLabel)}</span>`;
+  const visible = items.slice(0, limit);
+  const overflow = items.length - visible.length;
+  return `
+    ${visible.map(item => `<span class="setting-index-chip">${escapeHtml(item)}</span>`).join('')}
+    ${overflow > 0 ? `<span class="setting-index-chip more">+${overflow}</span>` : ''}
+  `;
+}
+
+function trimSettingText(value, limit) {
+  const text = String(value || '').trim();
+  return text.length > limit ? `${text.slice(0, limit)}...` : text;
+}
+
+function renderSettingCommandCenter(payload, filtered, selected, selectedContext) {
+  const filters = [
+    ['all', '전체'],
+    ['selected', '선택 화'],
+    ['entity', '설정'],
+    ['relation', '관계'],
+    ['knowledge', '지식'],
+    ['event', '사건'],
+    ['scene', '장면'],
+  ];
+  const pending = pendingCandidatesTotal();
+  const selectedPending = selected ? pendingCandidatesForWriting(selected).length : 0;
+  const issueCount = payload.scene_validation_issues?.length || 0;
+  const selectedIssueCount = selected ? (payload.scenes || [])
+    .filter(scene => scene.id === selected.scene_id || Number(scene.chapter ?? 0) === Number(selected.chapter ?? selected.episode ?? 0))
+    .reduce((total, scene) => total + (scene.validation_issues?.length || 0), 0) : 0;
+  const visibleTotal = filtered.entities.length + filtered.relations.length + filtered.knowledge.length + filtered.events.length + filtered.scenes.length;
+  return `
+    <section class="setting-command-center" aria-label="설정 운영">
+      <div class="setting-command-head">
+        <div>
+          <span class="badge">설정 운영</span>
+          <h3>${escapeHtml(payload.project?.name || '작품 설정')}</h3>
+          <p class="muted">${selected ? escapeHtml(formatWritingFileName(selected)) : '선택한 원고 없음'} · 표시 항목 ${visibleTotal}개</p>
+        </div>
+        <div class="setting-command-metrics">
+          <span>설정 ${payload.summary?.entity_count || 0}</span>
+          <span>관계 ${payload.summary?.relation_count || 0}</span>
+          <span class="${pending ? 'warn' : 'ok'}">대기 후보 ${pending}</span>
+          <span class="${issueCount ? 'warn' : 'ok'}">검증 이슈 ${issueCount}</span>
+        </div>
+      </div>
+      <div class="setting-map-toolbar">
+        <label class="setting-search-box">
+          <span class="visually-hidden">설정 검색</span>
+          <input id="setting-map-search" type="search" value="${escapeHtml(settingMapQuery)}" placeholder="설정, 관계, 지식, 장면 검색" />
+        </label>
+        <div class="setting-filter-row" role="tablist" aria-label="설정 표시 범위">
+          ${filters.map(([id, label]) => `
+            <button type="button" class="setting-filter-button ${settingMapFilter === id ? 'active' : ''}" data-setting-map-filter="${id}" role="tab" aria-selected="${settingMapFilter === id ? 'true' : 'false'}">${label}</button>
+          `).join('')}
+        </div>
+      </div>
+      <div class="setting-ops-grid">
+        <article class="setting-op-card ${selectedPending ? 'warn' : 'ok'}">
+          <strong>후보 검토</strong>
+          <span>${selectedPending ? `선택 화 ${selectedPending}개` : '선택 화 대기 없음'}</span>
+        </article>
+        <article class="setting-op-card ${selectedContext.entityIds.size ? 'ok' : 'warn'}">
+          <strong>선택 화 맥락</strong>
+          <span>등장 설정 ${selectedContext.entityIds.size}개 · 지식 ${selectedContext.factTexts.size}개</span>
+        </article>
+        <article class="setting-op-card ${selectedIssueCount ? 'warn' : 'ok'}">
+          <strong>장면 검증</strong>
+          <span>${selectedIssueCount ? `선택 화 이슈 ${selectedIssueCount}개` : '선택 화 안정'}</span>
+        </article>
+      </div>
+    </section>
+  `;
 }
 
 function buildLensCandidates(entities, events, relations) {
@@ -579,6 +958,7 @@ function renderOntologyCandidates(candidates) {
   if (!node) return;
   if (!candidates.length) {
     node.innerHTML = '<div class="card ghost-card">아직 검토할 설정 업데이트 후보가 없습니다.</div>';
+    renderIdeContextBar();
     return;
   }
   node.innerHTML = candidates.map(candidate => `
@@ -598,6 +978,7 @@ function renderOntologyCandidates(candidates) {
   node.querySelectorAll('[data-candidate-action]').forEach(button => {
     button.addEventListener('click', () => decideOntologyCandidate(button.dataset.candidateId, button.dataset.candidateAction));
   });
+  renderIdeContextBar();
 }
 
 function candidateStatusLabel(status) {
@@ -933,6 +1314,7 @@ function renderWritings(writings) {
     </div>
   `;
   renderWritingAssistant(selected);
+  renderIdeContextBar();
   bindWritingActionHandlers(document);
 }
 
@@ -957,6 +1339,29 @@ function bindWritingActionHandlers(root) {
   });
   root.querySelectorAll('[data-consistency-check-id]').forEach(button => {
     button.addEventListener('click', () => handleWritingConsistencyCheck(button.dataset.consistencyCheckId));
+  });
+  root.querySelectorAll('[data-open-current-writing-id]').forEach(button => {
+    button.addEventListener('click', () => {
+      selectedWritingId = button.dataset.openCurrentWritingId;
+      renderWritings(workspacePayload?.writings || []);
+      renderNextEpisodeLoop();
+      activateMainTab('writing');
+      document.getElementById('next-episode-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+}
+
+function setActionButtonsLoading(selector, loading, loadingText) {
+  document.querySelectorAll(selector).forEach(button => {
+    if (loading) {
+      button.dataset.idleLabel = button.textContent;
+      button.disabled = true;
+      button.textContent = loadingText;
+      return;
+    }
+    button.disabled = false;
+    button.textContent = button.dataset.idleLabel || button.textContent;
+    delete button.dataset.idleLabel;
   });
 }
 
@@ -1017,13 +1422,10 @@ function renderParagraphEditResult(data, applied) {
 async function handleWritingOntologyExtract(writingId) {
   const instructionNode = document.getElementById(`ontology-extract-instruction-${writingId}`);
   const resultNode = document.getElementById(`ontology-extract-result-${writingId}`);
-  const button = document.querySelector(`[data-ontology-extract-id="${CSS.escape(writingId)}"]`);
+  const buttonSelector = `[data-ontology-extract-id="${CSS.escape(writingId)}"]`;
   const instruction = instructionNode?.value?.trim() || '이 화 원고에서 신규/변경/충돌 설정 후보를 추출';
   if (resultNode) resultNode.innerHTML = '회차 원고와 기존 설정을 비교해 후보를 분리 중입니다…';
-  if (button) {
-    button.disabled = true;
-    button.textContent = '설정 감지 중…';
-  }
+  setActionButtonsLoading(buttonSelector, true, '설정 감지 중…');
   try {
     const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/ontology-extract`, {
       method: 'POST',
@@ -1037,15 +1439,13 @@ async function handleWritingOntologyExtract(writingId) {
       data.extracted_candidates.forEach(candidate => byId.set(candidate.id, candidate));
       workspacePayload.ontology_candidates = Array.from(byId.values());
       renderOntologyCandidates(workspacePayload.ontology_candidates);
+      renderIdeContextBar();
     }
     if (resultNode) resultNode.innerHTML = renderWritingOntologyExtractResult(data);
   } catch (error) {
     if (resultNode) resultNode.innerHTML = `<div class="card issue">설정 변화 감지 실패: ${escapeHtml(String(error))}</div>`;
   } finally {
-    if (button) {
-      button.disabled = false;
-      button.textContent = '설정 변화 감지';
-    }
+    setActionButtonsLoading(buttonSelector, false, '');
   }
 }
 
@@ -1065,12 +1465,9 @@ function renderWritingOntologyExtractResult(data) {
 
 async function handleWritingConsistencyCheck(writingId) {
   const resultNode = document.getElementById(`consistency-check-result-${writingId}`);
-  const button = document.querySelector(`[data-consistency-check-id="${CSS.escape(writingId)}"]`);
+  const buttonSelector = `[data-consistency-check-id="${CSS.escape(writingId)}"]`;
   if (resultNode) resultNode.innerHTML = '장면 연결, 시간 흐름, 설정 후보 상태를 점검 중입니다…';
-  if (button) {
-    button.disabled = true;
-    button.textContent = '점검 중…';
-  }
+  setActionButtonsLoading(buttonSelector, true, '점검 중…');
   try {
     const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/consistency-check`);
     const data = await response.json();
@@ -1079,10 +1476,7 @@ async function handleWritingConsistencyCheck(writingId) {
   } catch (error) {
     if (resultNode) resultNode.innerHTML = `<div class="card issue">모순 검사 실패: ${escapeHtml(String(error))}</div>`;
   } finally {
-    if (button) {
-      button.disabled = false;
-      button.textContent = '모순 검사 실행';
-    }
+    setActionButtonsLoading(buttonSelector, false, '');
   }
 }
 
@@ -1327,6 +1721,97 @@ function renderWritingAssistant(writing) {
   target.innerHTML = renderEpisodeSupportCard(writing);
 }
 
+function renderWritingOntologyLoop(writing) {
+  const pending = pendingCandidatesForWriting(writing);
+  const hooks = activeStoryHooksForWriting(writing);
+  const impact = writing.impact || {};
+  const hasContext = Boolean(
+    impact.referenced_entities?.length ||
+    impact.relation_changes?.length ||
+    impact.knowledge_changes?.length
+  );
+  const steps = [
+    {
+      label: '원고 저장',
+      detail: `버전 ${writing.revision || 1}`,
+      state: 'done',
+    },
+    {
+      label: '설정 추출',
+      detail: pending.length ? `이 화 후보 ${pending.length}개` : '추출 실행 전',
+      state: pending.length ? 'warn' : 'ready',
+    },
+    {
+      label: '후보 검토',
+      detail: pending.length ? '승인/반려 필요' : '대기 없음',
+      state: pending.length ? 'warn' : 'done',
+    },
+    {
+      label: '설정 기반 집필',
+      detail: hasContext ? `설정 ${impact.referenced_entities?.length || 0} · 단서 ${hooks.length}` : '맥락 보강 필요',
+      state: hasContext ? 'ready' : 'warn',
+    },
+  ];
+  return `
+    <section class="writing-loop-card" aria-label="AI 설정 집필 루프">
+      <div class="writing-loop-head">
+        <span class="badge">AI 설정 루프</span>
+        <strong>원고 → 설정 → 집필</strong>
+      </div>
+      <div class="writing-loop-steps">
+        ${steps.map(renderWritingLoopStep).join('')}
+      </div>
+      <div class="assistant-quick-actions">
+        <button type="button" class="micro-button" data-consistency-check-id="${escapeHtml(writing.id)}">모순 검사</button>
+        <button type="button" class="micro-button" data-ontology-extract-id="${escapeHtml(writing.id)}">설정 추출</button>
+        <button type="button" class="micro-button secondary-button" data-open-current-writing-id="${escapeHtml(writing.id)}">설정 기반 집필</button>
+      </div>
+    </section>
+  `;
+}
+
+function renderWritingLoopStep(step) {
+  return `
+    <div class="writing-loop-step ${escapeHtml(step.state)}">
+      <span>${escapeHtml(step.label)}</span>
+      <small>${escapeHtml(step.detail)}</small>
+    </div>
+  `;
+}
+
+function renderWritingContextDeck(writing) {
+  const impact = writing.impact || {};
+  const pending = pendingCandidatesForWriting(writing);
+  const hooks = activeStoryHooksForWriting(writing).slice(0, 4);
+  return `
+    <section class="writing-context-deck" aria-label="선택 화 설정 맥락">
+      <div class="context-deck-header">
+        <strong>선택 화 맥락</strong>
+        <span>${writing.chapter ?? writing.episode ?? '-'}장 기준</span>
+      </div>
+      <div class="context-deck-grid">
+        ${renderContextDeckPanel('등장 설정', impact.referenced_entities, item => `${item.type_label} · ${item.name}`)}
+        ${renderContextDeckPanel('관계/지식 변화', [
+          ...(impact.relation_changes || []).map(item => `${item.subject_name} → ${item.predicate} → ${item.object_name}`),
+          ...(impact.knowledge_changes || []).map(item => `${item.knower_name}: ${item.fact}`),
+        ], item => item)}
+        ${renderContextDeckPanel('미해결 단서', hooks, hook => `${hook.title || hook.description}${hook.planned_resolution_episode ? ` · ${hook.planned_resolution_episode}화 전후` : ''}`)}
+        ${renderContextDeckPanel('검토 후보', pending, candidate => `${candidate.target_type} · ${candidate.target_name}`)}
+      </div>
+    </section>
+  `;
+}
+
+function renderContextDeckPanel(title, items, formatter) {
+  const values = (items || []).slice(0, 4);
+  return `
+    <article class="context-deck-panel">
+      <span>${escapeHtml(title)}</span>
+      ${values.length ? `<ul>${values.map(item => `<li>${escapeHtml(formatter(item))}</li>`).join('')}</ul>` : '<p class="muted">없음</p>'}
+    </article>
+  `;
+}
+
 function renderEpisodeSupportCard(writing) {
   const changes = writing.ontology_changes || [];
   return `
@@ -1339,6 +1824,8 @@ function renderEpisodeSupportCard(writing) {
         <span>관계 ${writing.impact?.relation_changes?.length || 0}</span>
         <span>지식 ${writing.impact?.knowledge_changes?.length || 0}</span>
       </div>
+      ${renderWritingOntologyLoop(writing)}
+      ${renderWritingContextDeck(writing)}
       <details class="paragraph-editor-card assistant-tool-card assistant-tool-details">
         <summary>AI 수정</summary>
         <div class="tool-detail-body">

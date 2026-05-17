@@ -13,6 +13,7 @@
           <p class="eyebrow">장편 작가를 위한 집필 IDE</p>
           <h1>{{ project_name }}</h1>
         </div>
+        <div id="ide-context-bar" class="ide-context-bar" aria-label="현재 집필 컨텍스트"></div>
 
       </header>
 
@@ -366,8 +367,9 @@
 
       <footer class="ide-status-bar">
         <span>PlotForge 작가 IDE</span>
-        <span>집필 작업실 기본 진입</span>
-        <span>설정 변화 · 모순 검사 · 원고 집중</span>
+        <span id="ide-status-workspace">작품 로딩 중</span>
+        <span id="ide-status-writing">원고 선택 대기</span>
+        <span id="ide-status-candidates">설정 후보 확인 중</span>
       </footer>
     </div>
 

@@ -1147,6 +1147,10 @@ button.secondary-button:disabled { cursor: not-allowed; opacity: 0.45; }
   .explorer-writing-item { flex-basis: auto; max-width: 70%; }
   /* Keep jump targets clear of the sticky top bar + episode/tab rows. */
   .plotforge-ide-shell .panel, .ide-assistant-rail .assistant-card { scroll-margin-top: 200px; }
+  /* The episode row only matters while writing; elsewhere it just eats screen height. */
+  body[data-active-tab]:not([data-active-tab="writing"]) .explorer-section-title,
+  body[data-active-tab]:not([data-active-tab="writing"]) .explorer-writing-list { display: none; }
+  body[data-active-tab]:not([data-active-tab="writing"]) .plotforge-ide-shell .panel { scroll-margin-top: 120px; }
 }
 .setting-overview-flow .ghost-card { padding: 12px 14px; border-radius: 12px; }
 

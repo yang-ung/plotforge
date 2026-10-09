@@ -136,6 +136,13 @@ function activateMainTab(tabName) {
     panel.classList.toggle('is-hidden', !activePanel || collapsedCreatePanel);
   });
   window.activePlotForgeTab = target;
+  document.body.dataset.activeTab = target;
+  // Keep the icon rail in step with the tab, unless the rail button already chosen points at this tab.
+  const railButtons = [...document.querySelectorAll('[data-activity-target]')];
+  if (!railButtons.some(button => button.classList.contains('active') && button.dataset.activityTarget === target)) {
+    const match = railButtons.find(button => button.dataset.activityTarget === target);
+    railButtons.forEach(button => button.classList.toggle('active', button === match));
+  }
 }
 
 function toggleWorkspaceCreate(forceOpen = null) {

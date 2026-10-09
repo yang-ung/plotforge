@@ -605,3 +605,22 @@ def test_codex_cli_login_refreshes_expiring_token(tmp_path, monkeypatch) -> None
     saved = json.loads(auth_path.read_text(encoding="utf-8"))
     assert saved["tokens"]["refresh_token"] == "r-new"
     assert saved["tokens"]["access_token"] == new_token
+
+
+def test_codex_cli_refresh_skips_when_token_already_refreshed(tmp_path, monkeypatch) -> None:
+    import time
+
+    import plotforge.codex as codex_module
+
+    auth_path = tmp_path / "auth.json"
+    fresh = _fake_jwt(time.time() + 3600)
+    auth_path.write_text(json.dumps({"tokens": {"access_token": fresh, "refresh_token": "r"}}), encoding="utf-8")
+
+    def fail_post(*args, **kwargs):
+        raise AssertionError("should not refresh again")
+
+    monkeypatch.setattr(codex_module.httpx, "post", fail_post)
+
+    data = codex_module._refresh_codex_tokens_locked(auth_path)
+
+    assert data["tokens"]["access_token"] == fresh

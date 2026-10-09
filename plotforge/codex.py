@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Protocol
@@ -1222,6 +1223,28 @@ def _refresh_codex_tokens(auth_path: Path, data: dict[str, Any]) -> dict[str, An
     return data
 
 
+_codex_refresh_lock = threading.Lock()
+
+
+def _codex_token_expiring(token: str) -> bool:
+    expires_at = _jwt_expiry(token)
+    return expires_at is not None and expires_at - time.time() < 300
+
+
+def _refresh_codex_tokens_locked(auth_path: Path) -> dict[str, Any]:
+    """Refresh tokens once at a time; refresh tokens rotate, so a second refresh with the old one fails."""
+    import fcntl
+
+    with _codex_refresh_lock, open(auth_path.with_name(auth_path.name + ".plotforge.lock"), "w") as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        # Another request (or the Codex CLI) may have refreshed while we waited.
+        data = json.loads(auth_path.read_text(encoding="utf-8"))
+        tokens = data.get("tokens") or {}
+        if not _codex_token_expiring(str(tokens.get("access_token", ""))):
+            return data
+        return _refresh_codex_tokens(auth_path, data)
+
+
 def _load_runtime_from_codex_auth() -> dict[str, Any]:
     """The ChatGPT login saved by `codex login` (~/.codex/auth.json)."""
     auth_path = _codex_auth_path()
@@ -1232,9 +1255,8 @@ def _load_runtime_from_codex_auth() -> dict[str, Any]:
     access_token = str(tokens.get("access_token", "") or "").strip()
     if not access_token:
         raise RuntimeError("Codex auth.json에 ChatGPT 로그인 토큰이 없습니다. `codex login`으로 로그인하세요.")
-    expires_at = _jwt_expiry(access_token)
-    if expires_at is not None and expires_at - time.time() < 300 and tokens.get("refresh_token"):
-        data = _refresh_codex_tokens(auth_path, data)
+    if _codex_token_expiring(access_token) and tokens.get("refresh_token"):
+        data = _refresh_codex_tokens_locked(auth_path)
         tokens = data["tokens"]
         access_token = tokens["access_token"]
     return {

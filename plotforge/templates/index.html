@@ -4,15 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{ project_name }} · {{ page_title }}</title>
-    <link rel="stylesheet" href="/static/styles.css?v=writing-flow-2" />
+    <link rel="stylesheet" href="/static/styles.css?v=ui-polish-1" />
   </head>
   <body>
     <div class="plotforge-ide-shell">
       <header class="ide-topbar">
         <div>
-          <p class="eyebrow">장편 작가를 위한 집필 IDE</p>
-          <h1>{{ project_name }}</h1>
+          <p class="eyebrow">{{ project_name }}</p>
+          <h1 id="topbar-workspace-name">작품 불러오는 중…</h1>
         </div>
+        <button class="topbar-switch" type="button" data-switch-workspace>작품 바꾸기</button>
 
       </header>
 
@@ -27,24 +28,16 @@
       <aside class="ide-explorer">
         <div class="panel-resize-handle explorer-resize-handle" data-resize-handle="explorer" aria-label="원고 탐색기 너비 조절"></div>
         <div class="explorer-title">원고 탐색기</div>
-        <p class="muted explorer-copy">왼쪽에서는 작품의 화별 원고를 1화부터 순서대로 확인하고, 가운데 넓은 공간에서 바로 씁니다.</p>
         <div class="explorer-section-title">화별 원고 목록</div>
         <div id="explorer-writing-list" class="explorer-writing-list">
           <div class="muted explorer-empty">원고 목록을 불러오는 중…</div>
         </div>
-        <nav class="mobile-quick-nav" aria-label="모바일 빠른 이동">
-          <a href="#writings-section">원고</a>
-          <a href="#writing-assistant-tools">보조</a>
-          <a href="#ontology-candidates-section">설정</a>
-          <a href="#next-episode-section">현재 화</a>
-        </nav>
         <nav class="main-tab-nav" aria-label="작업 영역 탭">
           <button class="main-tab" data-tab-target="workspace" type="button" aria-selected="false">작품 선택</button>
           <button class="main-tab" data-tab-target="ontology" type="button" aria-selected="false">설정/관계</button>
           <button class="main-tab active" data-tab-target="writing" type="button" aria-selected="true">집필 작업실</button>
           <button class="main-tab" data-tab-target="ai" type="button" aria-selected="false">AI 집필</button>
           <button class="main-tab" data-tab-target="analysis" type="button" aria-selected="false">변화 분석</button>
-          <span class="tab-hint">선택한 탭만 표시</span>
         </nav>
 
       </aside>
@@ -196,8 +189,8 @@
       <section class="panel ai-panel tab-panel is-hidden" data-tab-panel="ai">
         <div class="section-head">
           <div>
-            <h2>Codex 집필/설정 생성</h2>
-            <p class="muted">Hermes에 로그인된 ChatGPT Codex OAuth 세션을 재사용해 설정과 장면 초안을 생성합니다.</p>
+            <h2>AI 장면 초안</h2>
+            <p class="muted">지금 작품의 설정과 승인한 설정을 바탕으로 장면 초안을 씁니다.</p>
           </div>
           <div id="codex-status" class="status-pill">연결 확인 중…</div>
         </div>
@@ -219,12 +212,12 @@
             </label>
             <div id="scene-fields" class="scene-fields hidden">
               <label>
-                작품 시간축 장 번호
+                몇 장 장면인가요
                 <input id="chapter" name="chapter" type="number" min="0" placeholder="4" />
               </label>
               <label>
-                시점 인물 ID
-                <input id="pov_character_id" name="pov_character_id" type="text" placeholder="char_arin" />
+                시점 인물
+                <select id="pov_character_id" name="pov_character_id"></select>
               </label>
             </div>
             <button id="generate-button" type="submit">초안 생성</button>
@@ -355,7 +348,7 @@
           <b>선택한 화 보조 도구</b>
         </div>
         <div class="assistant-card">
-          <b>장면</b>
+          <b>이 화의 장면</b>
           <div id="assistant-scenes" class="stack compact-assistant-stack"></div>
         </div>
         <div class="assistant-card">
@@ -364,13 +357,8 @@
         </div>
       </aside>
 
-      <footer class="ide-status-bar">
-        <span>PlotForge 작가 IDE</span>
-        <span>집필 작업실 기본 진입</span>
-        <span>설정 변화 · 모순 검사 · 원고 집중</span>
-      </footer>
     </div>
 
-    <script src="/static/app.js?v=writing-flow-2" defer></script>
+    <script src="/static/app.js?v=ui-polish-1" defer></script>
   </body>
 </html>

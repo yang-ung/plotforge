@@ -1109,9 +1109,10 @@ def decide_ontology_candidate(workspace_id: str, candidate_id: str, status: str)
     registry = build_workspace_registry()
     if workspace_id not in registry:
         raise KeyError(workspace_id)
-    if status not in {"approved", "rejected"}:
+    if status not in {"approved", "rejected", "pending"}:
         raise ValueError(status)
-    candidates = ontology_candidates_for_bundle(workspace_id, registry[workspace_id])
+    # "pending" reopens a decided candidate, so look among decided ones too.
+    candidates = ontology_candidates_for_bundle(workspace_id, registry[workspace_id], include_decided=status == "pending")
     if not any(candidate["id"] == candidate_id for candidate in candidates):
         raise KeyError(candidate_id)
     _CUSTOM_ONTOLOGY_DECISIONS.setdefault(workspace_id, {})[candidate_id] = status

@@ -462,8 +462,9 @@ def test_mobile_writer_layout_prioritizes_manuscript_and_touch_navigation() -> N
     assert 'name="viewport" content="width=device-width, initial-scale=1.0"' in html
     assert 'id="story-hooks-section"' not in html
     assert 'data-scroll-target="story-hooks-section"' not in html
-    assert 'href="#writings-section"' in html
-    assert 'href="#writing-assistant-tools"' in html
+    # One scrollable tab row on mobile instead of a second quick-nav row.
+    assert 'class="mobile-quick-nav"' not in html
+    assert 'class="main-tab-nav"' in html
     assert "@media (max-width: 760px)" in styles
     assert "100dvh" in styles
     assert ".explorer-writing-list" in styles
@@ -812,11 +813,6 @@ def test_mobile_ui_has_sticky_quick_navigation_and_touch_safe_layout() -> None:
     script = client.get("/static/app.js").text
     styles = client.get("/static/styles.css").text
 
-    assert 'class="mobile-quick-nav"' in html
-    assert 'href="#writings-section"' in html
-    assert 'href="#writing-assistant-tools"' in html
-    assert 'href="#ontology-candidates-section"' in html
-    assert 'href="#next-episode-section"' in html
     assert 'data-open-workspace-create' in html
     assert '@media (max-width: 640px)' in styles
     assert '@media (max-width: 760px)' in styles
@@ -857,7 +853,9 @@ def test_writer_ide_shell_frames_the_app_like_a_focused_writing_editor() -> None
     assert 'class="ide-explorer"' in html
     assert 'class="ide-editor-stage"' in html
     assert 'class="ide-assistant-rail"' in html
-    assert 'class="ide-status-bar"' in html
+    assert 'class="ide-status-bar"' not in html
+    assert 'id="topbar-workspace-name"' in html
+    assert "renderTopbarWorkspace" in script
     assert "원고 탐색기" in combined
     assert "화별 원고 목록" in combined
     assert 'id="explorer-writing-list"' in html
@@ -873,7 +871,7 @@ def test_writer_ide_shell_frames_the_app_like_a_focused_writing_editor() -> None
     assert "--explorer-width" in styles
     assert "--assistant-width" in styles
     assert "minmax(0, 1fr)" in styles
-    assert "height: calc(100vh - 28px)" in styles
+    assert "height: 100vh" in styles
     assert "position: sticky" in styles
     assert "window.activePlotForgeTab || 'writing'" in script
     assert "window-dots" not in combined
@@ -1058,7 +1056,7 @@ def test_main_dashboard_uses_tabs_to_hide_inactive_sections() -> None:
     assert ".tab-panel.is-hidden" in styles
     assert "display: none" in styles
     assert "toggleWorkspaceCreate" in script
-    assert "선택한 탭만 표시" in combined
+    assert "선택한 탭만 표시" not in combined
 
 
 def test_approved_candidates_are_listed_and_sent_to_ai_as_confirmed_settings(tmp_path, monkeypatch) -> None:
@@ -1253,3 +1251,21 @@ def test_ai_apply_does_not_overwrite_a_save_made_during_generation(tmp_path, mon
     assert response.status_code == 409
     current = next(item for item in client.get("/api/workspaces/royal-mystery").json()["writings"] if item["id"] == "episode_royal_02")
     assert current["body"] == "생성 중에 다른 곳에서 고친 원고"
+
+
+def test_approved_candidate_can_be_reopened_and_leaves_ai_context(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    client = TestClient(create_app())
+    candidate = client.get("/api/workspaces/royal-mystery").json()["ontology_candidates"][0]
+    client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{candidate['id']}/approve")
+    assert [item["id"] for item in client.get("/api/workspaces/royal-mystery").json()["approved_updates"]] == [candidate["id"]]
+
+    reopened = client.put(f"/api/workspaces/royal-mystery/ontology-candidates/{candidate['id']}", json={"status": "pending"})
+    assert reopened.status_code == 200
+    assert reopened.json()["candidate"]["status"] == "pending"
+    detail = client.get("/api/workspaces/royal-mystery").json()
+    assert detail["approved_updates"] == []
+    assert candidate["id"] in {item["id"] for item in detail["ontology_candidates"]}
+    from plotforge.workspaces import workspace_for_ai
+
+    assert workspace_for_ai("royal-mystery").approved_notes == []

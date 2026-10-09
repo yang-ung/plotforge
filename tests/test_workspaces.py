@@ -595,6 +595,7 @@ def test_writing_ai_editor_previews_with_ai_then_applies_the_previewed_body(tmp_
         json={
             "instruction": "시온의 동요를 더 선명하게",
             "apply": True,
+            "base_revision": payload["base_revision"],
             "revised_body": payload["revised_body"],
             "ontology_update_candidates": payload["ontology_update_candidates"],
         },
@@ -1148,6 +1149,11 @@ def test_applying_a_stale_ai_preview_is_rejected(tmp_path, monkeypatch) -> None:
         json={"instruction": "긴장감", "apply": True, "base_revision": preview["base_revision"], "revised_body": preview["revised_body"]},
     )
     assert stale.status_code == 409
+    missing_revision = client.post(
+        f"{url}/ai-edit",
+        json={"instruction": "긴장감", "apply": True, "revised_body": preview["revised_body"]},
+    )
+    assert missing_revision.status_code == 422
     current = next(item for item in client.get("/api/workspaces/royal-mystery").json()["writings"] if item["id"] == "episode_royal_02")
     assert current["body"] == "다른 곳에서 고친 원고"
 

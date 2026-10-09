@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from plotforge.ontology import (
     Character,
@@ -82,6 +82,12 @@ class WritingAiEditRequest(BaseModel):
     # previewed body back so the saved text is exactly what they saw.
     revised_body: str | None = None
     ontology_update_candidates: list[dict[str, Any]] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _previewed_body_needs_revision(self) -> "WritingAiEditRequest":
+        if self.apply and self.revised_body is not None and self.base_revision is None:
+            raise ValueError("미리보기를 적용하려면 base_revision이 필요해요.")
+        return self
 
 
 class OntologyAgentChatRequest(BaseModel):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 from collections.abc import Iterator
@@ -17,6 +18,8 @@ SINGLE_USER = ""
 HISTORY_INTERVAL = timedelta(minutes=10)
 HISTORY_KEEP = 50
 BACKUP_KEEP_DAYS = 14
+
+logger = logging.getLogger(__name__)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -124,7 +127,11 @@ def save_payload(owner: str, payload: dict[str, Any]) -> None:
     text = json.dumps(payload, ensure_ascii=False)
     with transaction(path) as connection:
         _put(connection, owner, text)
-    backup_daily(path)
+    # The save itself is committed; a backup problem must not make it look failed.
+    try:
+        backup_daily(path)
+    except Exception:
+        logger.exception("Daily backup of %s failed", path)
 
 
 def copy_owner_data(connection: sqlite3.Connection, source: str, target: str) -> None:
@@ -220,12 +227,15 @@ def backup_daily(path: Path) -> Path | None:
 
 
 def _read_legacy_file(path: Path | None) -> str | None:
+    """The old file's text, or None when there is none. A file that exists but can't be read
+    raises, so the caller fails (and can be retried) instead of carrying on without the data."""
     if not path or not path.exists():
         return None
+    text = path.read_text(encoding="utf-8")
     try:
-        text = path.read_text(encoding="utf-8")
         json.loads(text)
-    except (OSError, json.JSONDecodeError):
+    except json.JSONDecodeError:
+        logger.warning("Ignoring unreadable JSON in %s", path)
         return None
     return text
 

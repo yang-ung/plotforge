@@ -111,3 +111,35 @@ def test_nothing_is_saved_without_a_data_directory(monkeypatch) -> None:
     assert storage.database_path() is None
     storage.save_payload("u1", {"v": 1})
     assert storage.load_payload("u1") is None
+
+
+def test_a_failed_backup_does_not_fail_the_save(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+
+    def broken_backup(path):
+        raise OSError("backups/ is read-only")
+
+    monkeypatch.setattr(storage, "backup_daily", broken_backup)
+    storage.save_payload("u1", {"v": 1})
+    assert storage.load_payload("u1") == {"v": 1}
+
+
+def test_first_signup_is_rolled_back_when_the_old_file_cannot_be_read(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+    _old_json_file(tmp_path, "로그인 전 원고")
+    real_read_text = type(tmp_path).read_text
+
+    def flaky_read_text(self, *args, **kwargs):
+        if self.name == "custom_workspaces.json":
+            raise PermissionError("not yet")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(tmp_path), "read_text", flaky_read_text)
+    failing = TestClient(create_app(require_login=True), raise_server_exceptions=False)
+    signup = {"email": "owner@example.com", "password": "password123"}
+    assert failing.post("/api/auth/signup", json=signup).status_code == 500
+    monkeypatch.setattr(type(tmp_path), "read_text", real_read_text)
+
+    owner = TestClient(create_app(require_login=True))
+    assert owner.post("/api/auth/signup", json=signup).status_code == 200
+    assert _body(owner) == "로그인 전 원고"

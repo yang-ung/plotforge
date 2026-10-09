@@ -4,6 +4,8 @@ import json
 import os
 import re
 import sys
+import tempfile
+import time
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -535,7 +537,8 @@ class PlotForgeCodexService:
         )
 
     def _get_runtime(self) -> dict[str, Any]:
-        if self._runtime is None:
+        # The Codex CLI login is re-read on every call so a refreshed token is picked up.
+        if self._runtime is None or self._runtime.get("source") == "codex-cli":
             self._runtime = resolve_hermes_codex_runtime_credentials(self._hermes_auth_available)
         return self._runtime
 
@@ -543,6 +546,9 @@ class PlotForgeCodexService:
         if self._models is not None:
             return self._models
         # The Hermes model list is for the ChatGPT login; with an API key use the configured names.
+        if (self._runtime or {}).get("source") == "codex-cli":
+            self._models = _codex_cli_models() or _fallback_models()
+            return self._models
         if self._hermes_auth_available is False or (self._runtime or {}).get("provider") == "openai":
             self._models = _fallback_models()
             return self._models
@@ -602,6 +608,9 @@ class PlotForgeCodexService:
             "stream": True,
         }
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        account_id = (self._runtime or {}).get("account_id")
+        if account_id:
+            headers["chatgpt-account-id"] = str(account_id)
         text_parts: list[str] = []
         with httpx.Client(base_url=base_url, headers=headers, timeout=120) as client:
             with client.stream("POST", "/responses", json=payload) as response:
@@ -1162,6 +1171,92 @@ def _load_runtime_from_auth_json() -> dict[str, Any]:
     }
 
 
+CODEX_OAUTH_TOKEN_URL = "https://auth.openai.com/oauth/token"
+CODEX_OAUTH_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
+
+
+def _codex_home() -> Path:
+    return Path(os.environ.get("CODEX_HOME", "~/.codex")).expanduser()
+
+
+def _codex_auth_path() -> Path:
+    configured = os.environ.get("PLOTFORGE_CODEX_AUTH_PATH", "").strip()
+    return Path(configured).expanduser() if configured else _codex_home() / "auth.json"
+
+
+def _jwt_expiry(token: str) -> float | None:
+    import base64
+
+    try:
+        part = token.split(".")[1]
+        part += "=" * (-len(part) % 4)
+        return float(json.loads(base64.urlsafe_b64decode(part))["exp"])
+    except Exception:
+        return None
+
+
+def _refresh_codex_tokens(auth_path: Path, data: dict[str, Any]) -> dict[str, Any]:
+    tokens = data["tokens"]
+    response = httpx.post(
+        CODEX_OAUTH_TOKEN_URL,
+        json={
+            "client_id": CODEX_OAUTH_CLIENT_ID,
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "scope": "openid profile email",
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    fresh = response.json()
+    for key in ("id_token", "access_token", "refresh_token"):
+        if fresh.get(key):
+            tokens[key] = fresh[key]
+    data["last_refresh"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    # Write back the same way the Codex CLI does, so the CLI and PlotForge keep sharing one login.
+    fd, tmp = tempfile.mkstemp(dir=str(auth_path.parent), prefix=".auth.", suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, indent=2)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, auth_path)
+    return data
+
+
+def _load_runtime_from_codex_auth() -> dict[str, Any]:
+    """The ChatGPT login saved by `codex login` (~/.codex/auth.json)."""
+    auth_path = _codex_auth_path()
+    if not auth_path.exists():
+        raise RuntimeError(f"Codex auth.json을 찾지 못했습니다: {auth_path} (`codex login`으로 로그인하세요)")
+    data = json.loads(auth_path.read_text(encoding="utf-8"))
+    tokens = data.get("tokens") or {}
+    access_token = str(tokens.get("access_token", "") or "").strip()
+    if not access_token:
+        raise RuntimeError("Codex auth.json에 ChatGPT 로그인 토큰이 없습니다. `codex login`으로 로그인하세요.")
+    expires_at = _jwt_expiry(access_token)
+    if expires_at is not None and expires_at - time.time() < 300 and tokens.get("refresh_token"):
+        data = _refresh_codex_tokens(auth_path, data)
+        tokens = data["tokens"]
+        access_token = tokens["access_token"]
+    return {
+        "provider": "openai-codex",
+        "source": "codex-cli",
+        "api_key": access_token,
+        "account_id": tokens.get("account_id"),
+        "base_url": os.environ.get("PLOTFORGE_CODEX_BASE_URL", "").strip() or "https://chatgpt.com/backend-api/codex",
+        "auth_mode": data.get("auth_mode") or "chatgpt",
+    }
+
+
+def _codex_cli_models() -> list[str]:
+    """Models the Codex CLI lists for this ChatGPT account, from its own cache."""
+    try:
+        cache = json.loads((_codex_home() / "models_cache.json").read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    models = cache.get("models", []) if isinstance(cache, dict) else []
+    return [str(m["slug"]) for m in models if isinstance(m, dict) and m.get("slug") and m.get("visibility") == "list"]
+
+
 def _api_key_runtime() -> dict[str, Any] | None:
     """An OpenAI API key set on the server wins over the Hermes ChatGPT login."""
     api_key = (os.environ.get("PLOTFORGE_OPENAI_API_KEY", "") or os.environ.get("OPENAI_API_KEY", "")).strip()
@@ -1194,5 +1289,11 @@ def resolve_hermes_codex_runtime_credentials(hermes_auth_available: bool | None 
                 return creds
     try:
         return _load_runtime_from_auth_json()
+    except Exception:
+        pass
+    try:
+        return _load_runtime_from_codex_auth()
     except Exception as exc:
-        raise RuntimeError("Hermes Codex OAuth helper를 찾지 못했습니다. Hermes 로그인 상태를 확인하세요.") from exc
+        raise RuntimeError(
+            "ChatGPT 로그인을 찾지 못했습니다. 이 컴퓨터에서 `codex login`을 실행하거나 Hermes 로그인 상태를 확인하세요."
+        ) from exc

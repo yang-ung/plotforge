@@ -527,7 +527,81 @@ def test_without_api_key_or_hermes_login_ai_reports_not_connected(monkeypatch) -
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("PLOTFORGE_OPENAI_API_KEY", raising=False)
     monkeypatch.setenv("PLOTFORGE_HERMES_AUTH_PATH", "/nonexistent/auth.json")
+    monkeypatch.setenv("PLOTFORGE_CODEX_AUTH_PATH", "/nonexistent/codex-auth.json")
 
     status = PlotForgeCodexService(hermes_auth_available=False).status()
 
     assert status.connected is False
+
+
+def _fake_jwt(exp: float) -> str:
+    import base64
+
+    body = base64.urlsafe_b64encode(json.dumps({"exp": exp}).encode()).decode().rstrip("=")
+    return f"h.{body}.s"
+
+
+def test_codex_cli_login_is_used_when_no_hermes_login(tmp_path, monkeypatch) -> None:
+    import time
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("PLOTFORGE_OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("PLOTFORGE_HERMES_AUTH_PATH", "/nonexistent/auth.json")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "auth.json").write_text(
+        json.dumps({"auth_mode": "chatgpt", "tokens": {"access_token": _fake_jwt(time.time() + 3600), "account_id": "acct-1"}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "models_cache.json").write_text(
+        json.dumps({"models": [{"slug": "gpt-hidden", "visibility": "hide"}, {"slug": "gpt-listed", "visibility": "list"}]}),
+        encoding="utf-8",
+    )
+
+    service = PlotForgeCodexService(hermes_auth_available=False)
+    status = service.status()
+
+    assert status.connected is True
+    assert status.source == "codex-cli"
+    assert status.base_url == "https://chatgpt.com/backend-api/codex"
+    assert status.available_models == ["gpt-listed"]
+    assert service._get_runtime()["account_id"] == "acct-1"
+
+
+def test_codex_cli_login_refreshes_expiring_token(tmp_path, monkeypatch) -> None:
+    import time
+
+    import plotforge.codex as codex_module
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("PLOTFORGE_OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("PLOTFORGE_HERMES_AUTH_PATH", "/nonexistent/auth.json")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    auth_path = tmp_path / "auth.json"
+    auth_path.write_text(
+        json.dumps({"auth_mode": "chatgpt", "tokens": {"access_token": _fake_jwt(time.time() - 10), "refresh_token": "r-old"}}),
+        encoding="utf-8",
+    )
+    new_token = _fake_jwt(time.time() + 3600)
+
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {"access_token": new_token, "refresh_token": "r-new"}
+
+    sent: dict = {}
+
+    def fake_post(url, json=None, timeout=None):
+        sent.update(json)
+        return FakeResponse()
+
+    monkeypatch.setattr(codex_module.httpx, "post", fake_post)
+
+    runtime = codex_module._load_runtime_from_codex_auth()
+
+    assert sent["refresh_token"] == "r-old"
+    assert runtime["api_key"] == new_token
+    saved = json.loads(auth_path.read_text(encoding="utf-8"))
+    assert saved["tokens"]["refresh_token"] == "r-new"
+    assert saved["tokens"]["access_token"] == new_token

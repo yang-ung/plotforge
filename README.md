@@ -17,6 +17,12 @@ uvicorn plotforge.app:app --reload
 
 Open http://127.0.0.1:8000
 
+To run it on a Mac with accounts on and the AI using your ChatGPT login, log in once with `codex login` (the Codex CLI), then:
+```bash
+scripts/run_local.sh
+```
+and open http://127.0.0.1:8790. Data is kept in `./data`. The app reads `~/.codex/auth.json` on every AI call and refreshes the token there when it is about to expire, so it stays in step with the Codex CLI.
+
 ## Test
 ```bash
 pytest -q
@@ -53,7 +59,7 @@ With `PLOTFORGE_REQUIRE_LOGIN=1` (set in `docker-compose.yml`) every visitor sig
 - Backups: a copy of the whole database is written once a day to `/app/data/backups/` (last 14 days kept), and each account keeps up to 50 earlier copies of its data, at most one per 10 minutes. To restore from a daily backup, stop the app and copy the file over `plotforge.db`. To roll one account back, use `scripts/restore_history.py` (see the file for steps).
 - The first account created inherits the data saved before login existed (`/app/data/custom_workspaces.json`).
 - To limit sign-up to people you invite, put `PLOTFORGE_SIGNUP_CODE=<code>` in `/opt/plotforge/.env` on the server; the deploy script keeps that file.
-- All accounts share one AI connection. Put `OPENAI_API_KEY=<key>` in `/opt/plotforge/.env` to use an OpenAI API key (optionally `PLOTFORGE_CODEX_MODEL=<model>` to pick the model); without it the server's Hermes ChatGPT login is used.
+- All accounts share one AI connection. Put `OPENAI_API_KEY=<key>` in `/opt/plotforge/.env` to use an OpenAI API key (optionally `PLOTFORGE_CODEX_MODEL=<model>` to pick the model); without it the server's Hermes ChatGPT login is used, and without that the Codex CLI login in `~/.codex/auth.json` (`PLOTFORGE_CODEX_AUTH_PATH` or `CODEX_HOME` to point elsewhere).
 - Five wrong passwords for one email from one address, or twenty failed attempts from one address, pause logins from there for 15 minutes.
 - Login cookies are marked `Secure` only over HTTPS, so turn on SSL for `pf.rsquared.kr` in NPM.
 

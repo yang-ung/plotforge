@@ -624,3 +624,26 @@ def test_codex_cli_refresh_skips_when_token_already_refreshed(tmp_path, monkeypa
     data = codex_module._refresh_codex_tokens_locked(auth_path)
 
     assert data["tokens"]["access_token"] == fresh
+
+
+def test_codex_cli_refresh_uses_cli_result_when_refresh_token_was_already_used(tmp_path, monkeypatch) -> None:
+    import time
+
+    import plotforge.codex as codex_module
+
+    auth_path = tmp_path / "auth.json"
+    auth_path.write_text(
+        json.dumps({"tokens": {"access_token": _fake_jwt(time.time() - 10), "refresh_token": "r-old"}}), encoding="utf-8"
+    )
+    cli_token = _fake_jwt(time.time() + 3600)
+
+    def cli_won_the_race(*args, **kwargs):
+        auth_path.write_text(json.dumps({"tokens": {"access_token": cli_token, "refresh_token": "r-cli"}}), encoding="utf-8")
+        request = codex_module.httpx.Request("POST", codex_module.CODEX_OAUTH_TOKEN_URL)
+        raise codex_module.httpx.HTTPStatusError("reused", request=request, response=codex_module.httpx.Response(401, request=request))
+
+    monkeypatch.setattr(codex_module.httpx, "post", cli_won_the_race)
+
+    data = codex_module._refresh_codex_tokens_locked(auth_path)
+
+    assert data["tokens"]["access_token"] == cli_token

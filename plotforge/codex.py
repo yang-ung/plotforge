@@ -1214,6 +1214,12 @@ def _refresh_codex_tokens(auth_path: Path, data: dict[str, Any]) -> dict[str, An
         if fresh.get(key):
             tokens[key] = fresh[key]
     data["last_refresh"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    # Keep anything the Codex CLI wrote meanwhile; only the tokens are ours to replace.
+    latest = json.loads(auth_path.read_text(encoding="utf-8"))
+    if isinstance(latest, dict):
+        latest["tokens"] = {**(latest.get("tokens") or {}), **tokens}
+        latest["last_refresh"] = data["last_refresh"]
+        data = latest
     # Write back the same way the Codex CLI does, so the CLI and PlotForge keep sharing one login.
     fd, tmp = tempfile.mkstemp(dir=str(auth_path.parent), prefix=".auth.", suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -1242,7 +1248,17 @@ def _refresh_codex_tokens_locked(auth_path: Path) -> dict[str, Any]:
         tokens = data.get("tokens") or {}
         if not _codex_token_expiring(str(tokens.get("access_token", ""))):
             return data
-        return _refresh_codex_tokens(auth_path, data)
+        try:
+            return _refresh_codex_tokens(auth_path, data)
+        except httpx.HTTPError:
+            # The Codex CLI may have used the same rotating refresh token first; take its result if so.
+            latest = json.loads(auth_path.read_text(encoding="utf-8"))
+            latest_tokens = latest.get("tokens") or {}
+            if latest_tokens.get("refresh_token") != tokens.get("refresh_token") and not _codex_token_expiring(
+                str(latest_tokens.get("access_token", ""))
+            ):
+                return latest
+            raise
 
 
 def _load_runtime_from_codex_auth() -> dict[str, Any]:

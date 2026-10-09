@@ -284,6 +284,51 @@ async function handleCreateWriting() {
   }
 }
 
+async function handleDeleteWriting(writingId) {
+  const writing = workspacePayload?.writings?.find(item => item.id === writingId);
+  if (!writing) return;
+  if ((workspacePayload.writings || []).length <= 1) {
+    alert('작품에 화가 하나는 남아 있어야 해요.');
+    return;
+  }
+  if (!confirm(`"${formatWritingFileName(writing)}"을(를) 삭제할까요? 원고와 버전 기록이 함께 지워져요.`)) return;
+  try {
+    await fetchJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}`, { method: 'DELETE' });
+    if (dirtyWritingId === writingId) dirtyWritingId = null;
+    pendingAiEdits.delete(writingId);
+    if (selectedWritingId === writingId) selectedWritingId = null;
+    await loadWorkspace(activeWorkspaceId);
+  } catch (error) {
+    alert(`삭제하지 못했어요: ${errorText(error)}`);
+  }
+}
+
+async function handleDeleteWorkspace(workspaceId) {
+  const item = workspaceIndex?.workspaces?.find(entry => entry.id === workspaceId);
+  if (!item) return;
+  if (workspaceIndex.workspaces.length <= 1) {
+    alert('작품이 하나는 남아 있어야 해요. 새 작품을 만든 뒤 지워 주세요.');
+    return;
+  }
+  if (!confirm(`"${item.name}" 작품을 삭제할까요? 설정과 모든 화의 원고가 함께 지워져요.`)) return;
+  try {
+    if (workspaceId === activeWorkspaceId) {
+      if (!(await saveIfDirty())) return;
+    }
+    await fetchJson(`/api/workspaces/${encodeURIComponent(workspaceId)}`, { method: 'DELETE' });
+    if (workspaceId === activeWorkspaceId) {
+      dirtyWritingId = null;
+      activeWorkspaceId = workspaceIndex.workspaces.find(entry => entry.id !== workspaceId).id;
+      selectedWritingId = null;
+    }
+    await loadWorkspaceIndex();
+    await loadWorkspace(activeWorkspaceId);
+    markActiveWorkspace();
+  } catch (error) {
+    alert(`삭제하지 못했어요: ${errorText(error)}`);
+  }
+}
+
 function markWritingDirty(writingId) {
   dirtyWritingId = writingId;
   if (pendingAiEdits.delete(writingId)) {
@@ -324,12 +369,18 @@ function lockEditorsForNavigation() {
 
 function renderWorkspaceList(workspaces) {
   document.getElementById('workspace-list').innerHTML = workspaces.map(item => `
-    <button class="workspace-chip" data-workspace-id="${item.id}" type="button">
-      <strong>${escapeHtml(item.name)}</strong>
-      <span>${escapeHtml(item.premise)}</span>
-      <small>설정 ${item.summary.entity_count} · 연결 ${item.summary.relation_count} · 집필 장면 ${item.summary.scene_count}</small>
-    </button>
+    <div class="workspace-card">
+      <button class="workspace-chip" data-workspace-id="${escapeHtml(item.id)}" type="button">
+        <strong>${escapeHtml(item.name)}</strong>
+        <span>${escapeHtml(item.premise)}</span>
+        <small>설정 ${item.summary.entity_count} · 연결 ${item.summary.relation_count} · 집필 장면 ${item.summary.scene_count}</small>
+      </button>
+      ${workspaces.length > 1 ? `<button type="button" class="danger-link workspace-delete" data-delete-workspace-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.name)} 삭제">삭제</button>` : ''}
+    </div>
   `).join('');
+  document.querySelectorAll('[data-delete-workspace-id]').forEach(button => {
+    button.addEventListener('click', () => handleDeleteWorkspace(button.dataset.deleteWorkspaceId));
+  });
 
   document.querySelectorAll('.workspace-chip').forEach(button => {
     button.addEventListener('click', async () => {
@@ -1191,6 +1242,9 @@ function bindWritingActionHandlers(root) {
   root.querySelectorAll('[data-save-writing-id]').forEach(button => {
     button.addEventListener('click', () => saveWritingDraft(button.dataset.saveWritingId));
   });
+  root.querySelectorAll('[data-delete-writing-id]').forEach(button => {
+    button.addEventListener('click', () => handleDeleteWriting(button.dataset.deleteWritingId));
+  });
   root.querySelectorAll('[data-paragraph-edit-id]').forEach(button => {
     button.addEventListener('click', () => handleParagraphEdit(button.dataset.paragraphEditId, false));
   });
@@ -1608,7 +1662,7 @@ function renderEpisodeCard(writing) {
         <div class="writing-actions writing-save-line">
           <label class="writing-note-inline">
             <span class="visually-hidden">저장 메모</span>
-            <input id="writing-note-${escapeHtml(writing.id)}" value="사용자 원고 저장" />
+            <input id="writing-note-${escapeHtml(writing.id)}" placeholder="저장 메모 (선택)" />
           </label>
           <button type="button" data-save-writing-id="${escapeHtml(writing.id)}">원고 저장</button>
           <span id="writing-save-status-${escapeHtml(writing.id)}" class="muted">버전 ${writing.revision || 1}</span>
@@ -1617,6 +1671,9 @@ function renderEpisodeCard(writing) {
           <summary>버전 기록 · ${versions.length}개</summary>
           ${versions.length ? `<div class="version-list">${versions.map(version => renderWritingVersion(version, writing.id)).join('')}</div>` : '<p class="muted">아직 이전 버전이 없습니다.</p>'}
         </details>
+        <div class="danger-line">
+          <button type="button" class="danger-link" data-delete-writing-id="${escapeHtml(writing.id)}">이 화 삭제</button>
+        </div>
       </div>
     </article>
   `;
@@ -2337,6 +2394,10 @@ async function boot() {
   initializePanelResizers();
   initializeWorkspaceCreateToggle();
   await loadWorkspaceIndex();
+  if (!workspaceIndex.workspaces.some(item => item.id === activeWorkspaceId) && workspaceIndex.workspaces.length) {
+    activeWorkspaceId = workspaceIndex.workspaces[0].id;
+    document.getElementById('workspace-select').value = activeWorkspaceId;
+  }
   await Promise.all([loadWorkspace(activeWorkspaceId), loadCodexStatus()]);
   document.getElementById('workspace-select').addEventListener('change', async event => {
     if (!(await saveIfDirty())) {

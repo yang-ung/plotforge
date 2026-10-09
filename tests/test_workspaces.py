@@ -683,7 +683,7 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     combined = html + "\n" + script
 
     assert "장편 집필·설정 관리 작업실" in combined
-    assert "워크스페이스" in combined
+    assert "내 작품" in combined
     assert "인물" in combined
     assert "집필물" in combined
     assert "화별 원고" in combined
@@ -711,10 +711,10 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert html.index('id="setting-map-section"') < html.index('id="ontology-agent-section"')
     assert "변화 분석" in combined
     assert "시장 조사 기반 집필 시퀀스" in combined
-    assert "새 워크스페이스 만들기" in combined
+    assert "새 작품 만들기" in combined
     assert "AI 세계관 설계" in combined
     assert "AI 피드백/Q&A" in combined
-    assert "이전 생성 결과와 현재 워크스페이스를 기반으로 질문하거나 내용 추가를 요청합니다." in combined
+    assert "이전 생성 결과와 현재 작품을 기반으로 질문하거나 내용 추가를 요청합니다." in combined
     assert "설계안 적용" in combined
     assert "장르/독자 약속 → 세계 규칙 → 인물·세력·장소 → 초기 설정집 → 오프닝 후킹" in combined
     assert "시장 조사 → 집필 전략 → 설정 기반 집필 → 편집/업데이트" in combined

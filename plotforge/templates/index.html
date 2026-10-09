@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{ project_name }} · {{ page_title }}</title>
-    <link rel="stylesheet" href="/static/styles.css?v=accounts-1" />
+    <link rel="stylesheet" href="/static/styles.css?v=storage-1" />
   </head>
   <body>
     <div class="plotforge-ide-shell">
@@ -53,7 +53,7 @@
       <section id="workspace-section" class="panel tab-panel" data-tab-panel="workspace">
         <div class="section-head">
           <div>
-            <h2>워크스페이스</h2>
+            <h2>내 작품</h2>
             <p class="muted">작품을 선택하면 설정, 관계, 집필물, 변화 분석이 함께 바뀝니다.</p>
           </div>
           <label class="compact-label">
@@ -65,7 +65,7 @@
         <div class="workspace-create-entry card">
           <div>
             <strong>새 작품이 필요하세요?</strong>
-            <p class="muted">작품 선택 탭 안에서 바로 AI 세계관 설계 패널을 열어 새 워크스페이스를 만들 수 있습니다.</p>
+            <p class="muted">작품 선택 탭 안에서 바로 AI 세계관 설계 패널을 열어 새 작품을 만들 수 있습니다.</p>
           </div>
           <button type="button" data-open-workspace-create>새 작품 만들기</button>
         </div>
@@ -74,14 +74,14 @@
       <section id="workspace-create-section" class="panel ai-panel workspace-create-panel tab-panel is-hidden" data-tab-panel="workspace" data-create-collapsed="true">
         <div class="section-head">
           <div>
-            <h2>새 워크스페이스 만들기</h2>
+            <h2>새 작품 만들기</h2>
             <p class="muted">짧은 아이디어를 AI 세계관 설계로 확장한 뒤, 설계안 적용 버튼으로 바로 새 작품 작업실을 만듭니다.</p>
           </div>
           <div class="status-pill">장르/독자 약속 → 세계 규칙 → 인물·세력·장소 → 초기 설정집 → 오프닝 후킹</div>
         </div>
         <div class="generator-grid workspace-create-grid">
           <form id="workspace-design-form" class="generator-form">
-            <div class="creation-flow" aria-label="워크스페이스 생성 흐름">
+            <div class="creation-flow" aria-label="작품 생성 흐름">
               <span>1 아이디어 입력</span>
               <span>2 AI 설계</span>
               <span>3 설계안 검토</span>
@@ -100,7 +100,7 @@
           <div>
             <div id="workspace-design-meta" class="muted"></div>
             <div id="workspace-design-result" class="stack">
-              <div class="card ghost-card">아이디어를 입력하면 새 워크스페이스의 제목, 전제, 인물, 세력, 장소, 초기 지식, 오프닝 후킹이 카드로 정리됩니다.</div>
+              <div class="card ghost-card">아이디어를 입력하면 새 작품의 제목, 전제, 인물, 세력, 장소, 초기 지식, 오프닝 후킹이 카드로 정리됩니다.</div>
             </div>
           </div>
         </div>
@@ -108,7 +108,7 @@
           <div class="section-head compact-section-head">
             <div>
               <h3>AI 피드백/Q&A</h3>
-              <p class="muted">이전 생성 결과와 현재 워크스페이스를 기반으로 질문하거나 내용 추가를 요청합니다.</p>
+              <p class="muted">이전 생성 결과와 현재 작품을 기반으로 질문하거나 내용 추가를 요청합니다.</p>
             </div>
             <span class="status-pill">재생성 아님 · 이어서 대화</span>
           </div>
@@ -125,7 +125,7 @@
           </form>
           <div id="workspace-chat-meta" class="muted"></div>
           <div id="workspace-chat-result" class="chat-thread stack">
-            <div class="ghost-card">AI가 만든 설계안, 집필 초안, 현재 워크스페이스를 참조해 Q&A와 추가 후보를 이어서 보여줍니다.</div>
+            <div class="ghost-card">AI가 만든 설계안, 집필 초안, 현재 작품을 참조해 Q&A와 추가 후보를 이어서 보여줍니다.</div>
           </div>
         </div>
       </section>
@@ -365,6 +365,6 @@
 
     </div>
 
-    <script src="/static/app.js?v=accounts-1" defer></script>
+    <script src="/static/app.js?v=storage-1" defer></script>
   </body>
 </html>

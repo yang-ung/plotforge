@@ -39,6 +39,7 @@ from plotforge.ontology import StoryWorkspace, build_demo_workspace
 from plotforge.workspaces import (
     CreateWorkspaceRequest,
     CreateWritingRequest,
+    DeleteRefusedError,
     NextEpisodeRequest,
     OntologyAgentChatRequest,
     ParagraphEditRequest,
@@ -55,6 +56,8 @@ from plotforge.workspaces import (
     StaleRevisionError,
     create_writing,
     decide_ontology_candidate,
+    delete_workspace,
+    delete_writing,
     edit_writing_with_ai,
     edit_writing_paragraph,
     extract_ontology_from_writing,
@@ -291,6 +294,24 @@ def create_app(
             return update_writing(workspace_id, writing_id, request)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace or writing not found") from None
+
+    @app.delete("/api/workspaces/{workspace_id}/writings/{writing_id}")
+    def delete_workspace_writing(workspace_id: str, writing_id: str) -> dict:
+        try:
+            return delete_writing(workspace_id, writing_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace or writing not found") from None
+        except DeleteRefusedError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    @app.delete("/api/workspaces/{workspace_id}")
+    def delete_workspace_route(workspace_id: str) -> dict:
+        try:
+            return delete_workspace(workspace_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace not found") from None
+        except DeleteRefusedError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @app.post("/api/workspaces/{workspace_id}/ontology-candidates/{candidate_id}/{action}")
     def decide_workspace_ontology_candidate(workspace_id: str, candidate_id: str, action: str) -> dict:

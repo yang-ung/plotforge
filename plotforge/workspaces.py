@@ -129,6 +129,9 @@ class _UserStore:
     ontology_decisions: dict[str, dict[str, str]] = field(default_factory=dict)
     ontology_candidates: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     story_hook_overrides: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    # Built-in sample works and episodes can't be removed from the code, so deleting one hides it.
+    hidden_workspaces: list[str] = field(default_factory=list)
+    hidden_writings: dict[str, list[str]] = field(default_factory=dict)
     loaded_path: Any = _UNLOADED
 
 
@@ -314,6 +317,10 @@ def build_workspace_registry() -> dict[str, WorkspaceBundle]:
     }
     registry.update(_CUSTOM_WORKSPACES)
     _apply_writing_overrides(registry)
+    for workspace_id, hidden in _current_store().hidden_writings.items():
+        bundle = registry.get(workspace_id)
+        if bundle:
+            bundle.writings[:] = [writing for writing in bundle.writings if str(writing.get("id")) not in hidden]
     return registry
 
 
@@ -332,6 +339,10 @@ def workspace_for_ai(workspace_id: str) -> StoryWorkspace:
 
 
 def list_workspaces() -> list[dict[str, Any]]:
+    # A hidden sample work stays loadable by id (older links and defaults keep working);
+    # it just isn't offered in the list any more.
+    registry = build_workspace_registry()
+    hidden = set(_current_store().hidden_workspaces)
     return [
         {
             "id": bundle.id,
@@ -339,8 +350,62 @@ def list_workspaces() -> list[dict[str, Any]]:
             "premise": bundle.workspace.project.premise,
             "summary": bundle.workspace.summary(),
         }
-        for bundle in build_workspace_registry().values()
+        for bundle in registry.values()
+        if bundle.id not in hidden
     ]
+
+
+class DeleteRefusedError(ValueError):
+    """Deleting this would leave nothing to work on (message is shown as-is)."""
+
+
+def delete_workspace(workspace_id: str) -> dict[str, Any]:
+    with _UPDATE_WRITING_LOCK:
+        visible = [item["id"] for item in list_workspaces()]
+        if workspace_id not in visible:
+            raise KeyError(workspace_id)
+        if len(visible) <= 1:
+            raise DeleteRefusedError("작품이 하나는 남아 있어야 해요. 새 작품을 만든 뒤 지워 주세요.")
+        store = _current_store()
+        if workspace_id in store.workspaces:
+            del store.workspaces[workspace_id]
+            for per_workspace in (
+                store.writing_overrides,
+                store.writing_additions,
+                store.ontology_decisions,
+                store.ontology_candidates,
+                store.story_hook_overrides,
+                store.hidden_writings,
+            ):
+                per_workspace.pop(workspace_id, None)
+        else:
+            store.hidden_workspaces.append(workspace_id)
+        _save_custom_workspaces()
+        return {"deleted": workspace_id, "workspaces": list_workspaces()}
+
+
+def delete_writing(workspace_id: str, writing_id: str) -> dict[str, Any]:
+    with _UPDATE_WRITING_LOCK:
+        registry = build_workspace_registry()
+        if workspace_id not in registry:
+            raise KeyError(workspace_id)
+        bundle = registry[workspace_id]
+        if not any(str(writing.get("id")) == writing_id for writing in bundle.writings):
+            raise KeyError(writing_id)
+        if len(bundle.writings) <= 1:
+            raise DeleteRefusedError("작품에 화가 하나는 남아 있어야 해요.")
+        store = _current_store()
+        additions = store.writing_additions.get(workspace_id, [])
+        added = any(str(item.get("id")) == writing_id for item in additions)
+        store.writing_additions[workspace_id] = [item for item in additions if str(item.get("id")) != writing_id]
+        store.writing_overrides.get(workspace_id, {}).pop(writing_id, None)
+        custom = store.workspaces.get(workspace_id)
+        if custom is not None:
+            custom.writings[:] = [item for item in custom.writings if str(item.get("id")) != writing_id]
+        elif not added:
+            store.hidden_writings.setdefault(workspace_id, []).append(writing_id)
+        _save_custom_workspaces()
+        return {"deleted": writing_id, "workspace_id": workspace_id}
 
 
 def workspace_payload(workspace_id: str) -> dict[str, Any]:
@@ -1415,6 +1480,8 @@ def _load_custom_workspaces() -> None:
         store.ontology_decisions.clear()
         store.ontology_candidates.clear()
         store.story_hook_overrides.clear()
+        store.hidden_workspaces.clear()
+        store.hidden_writings.clear()
         store.loaded_path = key
         payload = storage.load_payload(_current_owner()) if db_path else None
         if payload:
@@ -1422,6 +1489,10 @@ def _load_custom_workspaces() -> None:
 
 
 def _read_store(payload: dict[str, Any], store: _UserStore) -> None:
+    store.hidden_workspaces.extend(str(item) for item in payload.get("hidden_workspaces", []) if isinstance(item, str))
+    for workspace_id, hidden in payload.get("hidden_writings", {}).items():
+        if isinstance(hidden, list):
+            store.hidden_writings[str(workspace_id)] = [str(item) for item in hidden if isinstance(item, str)]
     for workspace_id, overrides in payload.get("writing_overrides", {}).items():
         if isinstance(overrides, dict):
             store.writing_overrides[str(workspace_id)] = {
@@ -1487,6 +1558,8 @@ def _store_payload(store: _UserStore) -> dict[str, Any]:
         "ontology_decisions": store.ontology_decisions,
         "ontology_candidates": store.ontology_candidates,
         "story_hook_overrides": store.story_hook_overrides,
+        "hidden_workspaces": store.hidden_workspaces,
+        "hidden_writings": store.hidden_writings,
     }
 
 

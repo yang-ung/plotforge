@@ -543,14 +543,37 @@ def test_next_episode_requires_known_workspace() -> None:
     assert response.status_code == 404
 
 
-def test_writing_ai_editor_uses_full_manuscript_and_ontology_then_applies_version(tmp_path, monkeypatch) -> None:
+def _reset_store(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
     workspace_store._CUSTOM_WORKSPACES.clear()
     workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
     workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
     workspace_store._LOADED_CUSTOM_PATH = None
-    client = TestClient(create_app())
+
+
+class FakeReviser:
+    def __init__(self) -> None:
+        self.calls = 0
+        self.context = None
+
+    def revise_writing(self, request, *, context):
+        self.calls += 1
+        self.context = context
+        return {
+            "model": "fake-editor",
+            "body": f"시온은 떨리는 손을 감췄다. ({request['instruction']})",
+            "ontology_changes": [
+                {"change_type": "추가", "target_type": "State", "target_name": "시온의 동요", "description": "시온의 감정 상태가 드러난다."}
+            ],
+        }
+
+
+def test_writing_ai_editor_previews_with_ai_then_applies_the_previewed_body(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    reviser = FakeReviser()
+    client = TestClient(create_app(codex_service=reviser))
 
     preview = client.post(
         "/api/workspaces/royal-mystery/writings/episode_royal_02/ai-edit",
@@ -559,23 +582,83 @@ def test_writing_ai_editor_uses_full_manuscript_and_ontology_then_applies_versio
     assert preview.status_code == 200
     payload = preview.json()
     assert payload["original_body"].startswith("아린은 북문")
-    assert "시온의 동요를 더 선명하게" in payload["revised_body"]
-    assert payload["diff"]["before"] != payload["diff"]["after"]
-    assert payload["agent_context"]["ontology"]["entities"]
+    assert payload["revised_body"].startswith("시온은 떨리는 손을")
+    assert "AI 수정 반영" not in payload["revised_body"]
     assert payload["agent_context"]["manuscript"]["body"].startswith("아린은 북문")
-    assert "ontology_update_candidates" in payload
-    assert "conflict_issues" in payload
+    assert payload["ontology_update_candidates"][0]["target_name"] == "시온의 동요"
     assert "writing" not in payload
+    assert reviser.calls == 1
 
     applied = client.post(
         "/api/workspaces/royal-mystery/writings/episode_royal_02/ai-edit",
-        json={"instruction": "시온의 동요를 더 선명하게", "apply": True},
+        json={
+            "instruction": "시온의 동요를 더 선명하게",
+            "apply": True,
+            "revised_body": payload["revised_body"],
+            "ontology_update_candidates": payload["ontology_update_candidates"],
+        },
     )
     assert applied.status_code == 200
-    applied_payload = applied.json()
-    assert applied_payload["writing"]["revision"] == 2
-    assert "시온의 동요를 더 선명하게" in applied_payload["writing"]["body"]
-    assert applied_payload["writing"]["versions"][0]["revision"] == 1
+    writing = applied.json()["writing"]
+    assert reviser.calls == 1
+    assert writing["body"] == payload["revised_body"]
+    assert writing["revision"] == 2
+    assert writing["versions"][0]["body"].startswith("아린은 북문")
+    pending = client.get("/api/workspaces/royal-mystery").json()["ontology_candidates"]
+    assert any(candidate["target_name"] == "시온의 동요" for candidate in pending)
+
+
+def test_writing_ai_editor_reports_readable_error_when_ai_is_unavailable(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+
+    class BrokenAgent:
+        def revise_writing(self, request, *, context):
+            raise RuntimeError("Hermes 로그인 정보를 찾지 못했습니다")
+
+        def generate_current_writing(self, request, *, context):
+            raise RuntimeError("Hermes 로그인 정보를 찾지 못했습니다")
+
+    client = TestClient(create_app(codex_service=BrokenAgent()))
+    edit = client.post(
+        "/api/workspaces/royal-mystery/writings/episode_royal_02/ai-edit",
+        json={"instruction": "긴장감 강화", "apply": True},
+    )
+    assert edit.status_code == 503
+    assert "Hermes 로그인 정보를 찾지 못했습니다" in edit.json()["detail"]
+
+    write = client.post("/api/workspaces/royal-mystery/writings/current-episode", json={"episode_goal": "추적"})
+    assert write.status_code == 503
+    assert write.json()["detail"].startswith("AI를 사용할 수 없어요")
+
+    body = client.get("/api/workspaces/royal-mystery").json()["writings"]
+    assert next(item for item in body if item["id"] == "episode_royal_02")["revision"] == 1
+
+
+def test_create_writing_adds_next_episode_that_can_be_saved_and_persists(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    client = TestClient(create_app())
+
+    created = client.post("/api/workspaces/royal-mystery/writings", json={"title": "밀사의 그림자"})
+    assert created.status_code == 200
+    writing = created.json()["writing"]
+    assert writing["episode"] == 3
+    assert writing["title"] == "3화 · 밀사의 그림자"
+    assert writing["body"] == ""
+
+    saved = client.put(
+        f"/api/workspaces/royal-mystery/writings/{writing['id']}",
+        json={"title": writing["title"], "body": "아린은 밀사의 발자국을 따라갔다."},
+    )
+    assert saved.status_code == 200
+    assert saved.json()["writing"]["revision"] == 2
+
+    _reset_store(tmp_path, monkeypatch)
+    fresh = TestClient(create_app()).get("/api/workspaces/royal-mystery").json()["writings"]
+    third = next(item for item in fresh if item["id"] == writing["id"])
+    assert third["body"] == "아린은 밀사의 발자국을 따라갔다."
+    assert [item["episode"] for item in fresh] == [1, 2, 3]
+
+    assert client.post("/api/workspaces/missing/writings", json={}).status_code == 404
 
 
 def test_paragraph_editor_requires_known_workspace_writing_and_paragraph() -> None:
@@ -698,7 +781,7 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "/writings/next-episode" not in script
     assert "renderOntologyCandidates" in script
     assert "/ontology-candidates/${encodeURIComponent(candidateId)}" in script
-    assert "JSON.stringify({ status })" in script
+    assert "{ status }, 'PUT'" in script
     assert "팔란티어식 링크 분석" not in combined
     forbidden_ui_fragments = [
         "Story Ontology Workspace",
@@ -809,7 +892,8 @@ def test_writer_ide_activity_bar_and_episode_list_are_real_navigation() -> None:
     assert "data-explorer-writing-id" in script
     assert "explorer-writing-file" in script
     assert "formatWritingFileName" in script
-    assert "selectedWritingId = button.dataset.explorerWritingId" in script
+    assert "selectWriting(button.dataset.explorerWritingId)" in script
+    assert "data-new-writing" in script
     assert "activateMainTab(button.dataset.activityTarget" in script
     assert "원고 열기" not in combined
     assert "writing.summary" not in script

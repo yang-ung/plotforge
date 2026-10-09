@@ -8,6 +8,59 @@ let selectedWritingId = null;
 let lastAiArtifact = null;
 let workspaceChatHistory = [];
 let ontologyAgentHistory = [];
+let dirtyWritingId = null;
+const pendingAiEdits = new Map();
+
+const API_FIELD_LABELS = {
+  prompt: '요청 내용',
+  episode_goal: '이번 화 목표',
+  instruction: '수정 지시',
+  title: '제목',
+  body: '본문',
+  name: '작품 이름',
+  premise: '전제',
+  chapter: '장 번호',
+  pov_character_id: '시점 인물',
+  scene_id: '대상 장면',
+  episode_id: '대상 화',
+};
+
+function apiErrorMessage(status, data) {
+  const detail = data?.detail;
+  if (typeof detail === 'string' && detail) return detail;
+  if (Array.isArray(detail) && detail.length) {
+    const fields = [...new Set(detail.map(item => API_FIELD_LABELS[item.loc?.[item.loc.length - 1]] || item.loc?.[item.loc.length - 1]).filter(Boolean))];
+    if (fields.length) return `${fields.join(', ')}을(를) 확인해 주세요.`;
+  }
+  if (status >= 500) return '서버에서 오류가 났어요. 잠시 후 다시 시도해 주세요.';
+  return `요청이 실패했어요 (${status}).`;
+}
+
+async function fetchJson(url, options = {}) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch (error) {
+    throw new Error('서버에 연결하지 못했어요. 네트워크를 확인해 주세요.');
+  }
+  const rawText = await response.text();
+  let data = null;
+  try {
+    data = rawText ? JSON.parse(rawText) : null;
+  } catch (error) {
+    data = null;
+  }
+  if (!response.ok) throw new Error(apiErrorMessage(response.status, data));
+  return data;
+}
+
+function postJson(url, body, method = 'POST') {
+  return fetchJson(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+}
+
+function errorText(error) {
+  return error instanceof Error ? error.message : String(error);
+}
 
 const SUMMARY_LABELS = {
   entity_count: '설정 수',
@@ -18,8 +71,7 @@ const SUMMARY_LABELS = {
 };
 
 async function loadWorkspaceIndex() {
-  const response = await fetch('/api/workspaces');
-  workspaceIndex = await response.json();
+  workspaceIndex = await fetchJson('/api/workspaces');
   const selector = document.getElementById('workspace-select');
   selector.innerHTML = workspaceIndex.workspaces
     .map(item => `<option value="${item.id}">${escapeHtml(item.name)}</option>`)
@@ -29,9 +81,8 @@ async function loadWorkspaceIndex() {
 }
 
 async function loadWorkspace(workspaceId = activeWorkspaceId) {
+  const payload = await fetchJson(`/api/workspaces/${encodeURIComponent(workspaceId)}`);
   activeWorkspaceId = workspaceId;
-  const response = await fetch(`/api/workspaces/${encodeURIComponent(workspaceId)}`);
-  const payload = await response.json();
   workspacePayload = payload;
   if (!payload.writings?.some(writing => writing.id === selectedWritingId)) {
     selectedWritingId = payload.writings?.[0]?.id || null;
@@ -51,8 +102,7 @@ async function loadWorkspace(workspaceId = activeWorkspaceId) {
 }
 
 async function loadCodexStatus() {
-  const response = await fetch('/api/ai/codex/status');
-  codexStatus = await response.json();
+  codexStatus = await fetchJson('/api/ai/codex/status');
   renderCodexStatus(codexStatus);
   populateModelOptions(codexStatus);
 }
@@ -152,27 +202,82 @@ function renderExplorerWritingList(writings) {
   const node = document.getElementById('explorer-writing-list');
   if (!node) return;
   const sorted = [...(writings || [])].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
-  if (!sorted.length) {
-    node.innerHTML = '<p class="explorer-empty">아직 작성된 화가 없습니다.</p>';
-    return;
-  }
-  node.innerHTML = sorted.map(writing => `
+  const items = sorted.map(writing => `
     <button class="explorer-writing-item ${writing.id === selectedWritingId ? 'active' : ''}" type="button" data-explorer-writing-id="${escapeHtml(writing.id)}" title="${escapeHtml(formatWritingFileName(writing))}">
       <span class="explorer-file-icon" aria-hidden="true">◇</span>
       <span class="explorer-writing-file">${escapeHtml(formatWritingFileName(writing))}</span>
     </button>
   `).join('');
+  node.innerHTML = `
+    ${items || '<p class="explorer-empty">아직 작성된 화가 없습니다.</p>'}
+    <button class="explorer-new-writing" type="button" data-new-writing>+ 새 화 추가</button>
+  `;
   node.querySelectorAll('[data-explorer-writing-id]').forEach(button => {
-    button.addEventListener('click', () => {
-      selectedWritingId = button.dataset.explorerWritingId;
-      const writing = sorted.find(item => item.id === selectedWritingId);
-      syncGraphToWriting(writing);
-      activateMainTab('writing');
-      renderExplorerWritingList(sorted);
-      renderWritings(sorted);
-      document.getElementById('writings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    button.addEventListener('click', () => selectWriting(button.dataset.explorerWritingId));
   });
+  node.querySelector('[data-new-writing]')?.addEventListener('click', handleCreateWriting);
+}
+
+async function selectWriting(writingId) {
+  if (writingId !== selectedWritingId && !(await saveIfDirty())) return;
+  selectedWritingId = writingId;
+  const writings = workspacePayload?.writings || [];
+  syncGraphToWriting(writings.find(item => item.id === selectedWritingId));
+  activateMainTab('writing');
+  renderExplorerWritingList(writings);
+  renderWritings(writings);
+  renderNextEpisodeLoop();
+  document.getElementById('writings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function handleCreateWriting(event) {
+  const button = event?.currentTarget;
+  if (!(await saveIfDirty())) return;
+  if (button) {
+    button.disabled = true;
+    button.textContent = '새 화 만드는 중…';
+  }
+  try {
+    const data = await postJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings`, {});
+    selectedWritingId = data.writing.id;
+    await loadWorkspace(activeWorkspaceId);
+    activateMainTab('writing');
+    const titleNode = document.getElementById(`writing-title-${data.writing.id}`);
+    titleNode?.focus();
+    titleNode?.select();
+  } catch (error) {
+    alert(`새 화를 만들지 못했어요: ${errorText(error)}`);
+  } finally {
+    const refreshed = document.querySelector('[data-new-writing]');
+    if (refreshed) {
+      refreshed.disabled = false;
+      refreshed.textContent = '+ 새 화 추가';
+    }
+  }
+}
+
+function markWritingDirty(writingId) {
+  dirtyWritingId = writingId;
+  if (pendingAiEdits.delete(writingId)) {
+    const applyButton = document.querySelector(`[data-paragraph-apply-id="${CSS.escape(writingId)}"]`);
+    if (applyButton) applyButton.disabled = true;
+    const resultNode = document.getElementById(`paragraph-edit-result-${writingId}`);
+    if (resultNode) resultNode.textContent = '원고가 바뀌어 이전 AI 미리보기는 취소했어요. 다시 미리보기를 만들어 주세요.';
+  }
+  const statusNode = document.getElementById(`writing-save-status-${writingId}`);
+  if (statusNode) {
+    statusNode.textContent = '저장 안 됨 · Ctrl+S';
+    statusNode.classList.add('unsaved');
+  }
+}
+
+async function saveIfDirty() {
+  if (!dirtyWritingId) return true;
+  if (!document.getElementById(`writing-body-${dirtyWritingId}`)) {
+    dirtyWritingId = null;
+    return true;
+  }
+  return saveWritingDraft(dirtyWritingId);
 }
 
 function renderWorkspaceList(workspaces) {
@@ -186,6 +291,7 @@ function renderWorkspaceList(workspaces) {
 
   document.querySelectorAll('.workspace-chip').forEach(button => {
     button.addEventListener('click', async () => {
+      if (!(await saveIfDirty())) return;
       document.getElementById('workspace-select').value = button.dataset.workspaceId;
       await loadWorkspace(button.dataset.workspaceId);
       markActiveWorkspace();
@@ -608,12 +714,12 @@ function candidateStatusLabel(status) {
 
 async function decideOntologyCandidate(candidateId, action) {
   const status = action === 'approve' ? 'approved' : 'rejected';
-  const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/ontology-candidates/${encodeURIComponent(candidateId)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status }),
-  });
-  if (!response.ok) throw new Error(await response.text());
+  try {
+    await postJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/ontology-candidates/${encodeURIComponent(candidateId)}`, { status }, 'PUT');
+  } catch (error) {
+    alert(`후보를 처리하지 못했어요: ${errorText(error)}`);
+    return;
+  }
   await loadWorkspace(activeWorkspaceId);
 }
 
@@ -925,6 +1031,10 @@ function renderWritings(writings) {
   const sorted = [...writings].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
   const selected = sorted.find(writing => writing.id === selectedWritingId) || sorted[0];
   selectedWritingId = selected.id;
+  const unsavedDraft = dirtyWritingId === selected.id ? {
+    title: document.getElementById(`writing-title-${selected.id}`)?.value,
+    body: document.getElementById(`writing-body-${selected.id}`)?.value,
+  } : null;
   node.innerHTML = `
     <div class="episode-board writing-fill-stage">
       <div class="episode-list single-episode">
@@ -934,6 +1044,14 @@ function renderWritings(writings) {
   `;
   renderWritingAssistant(selected);
   bindWritingActionHandlers(document);
+  const titleNode = document.getElementById(`writing-title-${selected.id}`);
+  const bodyNode = document.getElementById(`writing-body-${selected.id}`);
+  if (unsavedDraft?.body !== undefined) {
+    titleNode.value = unsavedDraft.title;
+    bodyNode.value = unsavedDraft.body;
+    markWritingDirty(selected.id);
+  }
+  [titleNode, bodyNode].forEach(input => input?.addEventListener('input', () => markWritingDirty(selected.id)));
 }
 
 function bindWritingActionHandlers(root) {
@@ -948,16 +1066,37 @@ function bindWritingActionHandlers(root) {
   });
   root.querySelectorAll('[data-paragraph-cancel-id]').forEach(button => {
     button.addEventListener('click', () => {
-      const resultNode = document.getElementById(`paragraph-edit-result-${button.dataset.paragraphCancelId}`);
+      const writingId = button.dataset.paragraphCancelId;
+      pendingAiEdits.delete(writingId);
+      const applyButton = document.querySelector(`[data-paragraph-apply-id="${CSS.escape(writingId)}"]`);
+      if (applyButton) applyButton.disabled = true;
+      const resultNode = document.getElementById(`paragraph-edit-result-${writingId}`);
       if (resultNode) resultNode.textContent = '취소했습니다. 원고에는 반영하지 않았습니다.';
     });
   });
   root.querySelectorAll('[data-ontology-extract-id]').forEach(button => {
     button.addEventListener('click', () => handleWritingOntologyExtract(button.dataset.ontologyExtractId));
   });
+  root.querySelectorAll('[data-restore-writing-id]').forEach(button => {
+    button.addEventListener('click', () => restoreWritingVersion(button.dataset.restoreWritingId, Number(button.dataset.restoreRevision)));
+  });
   root.querySelectorAll('[data-consistency-check-id]').forEach(button => {
     button.addEventListener('click', () => handleWritingConsistencyCheck(button.dataset.consistencyCheckId));
   });
+}
+
+function restoreWritingVersion(writingId, revision) {
+  const writing = (workspacePayload?.writings || []).find(item => item.id === writingId);
+  const version = writing?.versions?.find(item => Number(item.revision) === revision);
+  const titleNode = document.getElementById(`writing-title-${writingId}`);
+  const bodyNode = document.getElementById(`writing-body-${writingId}`);
+  if (!version || !titleNode || !bodyNode) return;
+  titleNode.value = version.title || titleNode.value;
+  bodyNode.value = version.body || '';
+  markWritingDirty(writingId);
+  const statusNode = document.getElementById(`writing-save-status-${writingId}`);
+  if (statusNode) statusNode.textContent = `버전 ${revision} 내용을 불러왔어요 · 저장하면 반영돼요`;
+  bodyNode.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function paragraphOptions(body) {
@@ -969,31 +1108,47 @@ function paragraphOptions(body) {
 async function handleParagraphEdit(writingId, apply) {
   const instructionNode = document.getElementById(`paragraph-instruction-${writingId}`);
   const resultNode = document.getElementById(`paragraph-edit-result-${writingId}`);
-  const instruction = instructionNode?.value?.trim() || '문체 유지하며 긴장감 강화';
-  if (resultNode) resultNode.innerHTML = '원고 전체와 현재 설정을 함께 분석하고 충돌을 검사 중입니다…';
+  const previewButton = document.querySelector(`[data-paragraph-edit-id="${CSS.escape(writingId)}"]`);
+  const applyButton = document.querySelector(`[data-paragraph-apply-id="${CSS.escape(writingId)}"]`);
+  const pending = pendingAiEdits.get(writingId);
+  if (apply && !pending) {
+    if (resultNode) resultNode.textContent = '먼저 "AI 수정 미리보기"로 변경안을 확인해 주세요.';
+    return;
+  }
+  const instruction = apply ? pending.instruction : instructionNode?.value?.trim();
+  if (!instruction) {
+    if (resultNode) resultNode.textContent = '수정 지시를 입력해 주세요.';
+    instructionNode?.focus();
+    return;
+  }
+  if (!(await saveIfDirty())) return;
+  if (resultNode) resultNode.innerHTML = apply ? '변경안을 원고에 저장하는 중입니다…' : 'AI가 원고 전체와 현재 설정을 읽고 고쳐 쓰는 중입니다…';
+  [previewButton, applyButton].forEach(button => { if (button) button.disabled = true; });
   try {
-    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/ai-edit`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ instruction, apply }),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
-    if (apply && data.writing) {
-      workspacePayload.writings = (workspacePayload.writings || []).map(writing => writing.id === writingId ? data.writing : writing);
-      if (data.ontology_update_candidates?.length) {
-        workspacePayload.ontology_candidates = [...(workspacePayload.ontology_candidates || []), ...data.ontology_update_candidates];
-        renderOntologyCandidates(workspacePayload.ontology_candidates);
-      }
+    const body = apply
+      ? { instruction, apply: true, revised_body: pending.data.revised_body, ontology_update_candidates: pending.data.ontology_update_candidates || [] }
+      : { instruction, apply: false, model: document.getElementById('ontology-agent-model')?.value || undefined };
+    const data = await postJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/ai-edit`, body);
+    if (apply) {
+      pendingAiEdits.delete(writingId);
       selectedWritingId = writingId;
-      renderWritings(workspacePayload.writings);
+      await loadWorkspace(activeWorkspaceId);
       const refreshed = document.getElementById(`paragraph-edit-result-${writingId}`);
-      if (refreshed) refreshed.innerHTML = renderParagraphEditResult(data, true);
-    } else if (resultNode) {
-      resultNode.innerHTML = renderParagraphEditResult(data, false);
+      if (refreshed) {
+        refreshed.closest('details')?.setAttribute('open', '');
+        refreshed.innerHTML = `<div class="paragraph-diff-card success-border"><strong>원고에 반영했어요 · 버전 ${data.writing.revision}</strong><p class="muted">이전 원고는 버전 기록에서 되돌릴 수 있어요.${data.ontology_update_candidates?.length ? ` 설정 후보 ${data.ontology_update_candidates.length}개를 설정/관계 탭에 추가했어요.` : ''}</p></div>`;
+      }
+    } else {
+      pendingAiEdits.set(writingId, { instruction, data });
+      if (resultNode) resultNode.innerHTML = renderParagraphEditResult(data, false);
     }
   } catch (error) {
-    if (resultNode) resultNode.innerHTML = `<div class="card issue">AI 수정 실패: ${escapeHtml(String(error))}</div>`;
+    if (resultNode) resultNode.innerHTML = `<div class="card issue">AI 수정 실패: ${escapeHtml(errorText(error))}</div>`;
+  } finally {
+    const refreshedPreview = document.querySelector(`[data-paragraph-edit-id="${CSS.escape(writingId)}"]`);
+    const refreshedApply = document.querySelector(`[data-paragraph-apply-id="${CSS.escape(writingId)}"]`);
+    if (refreshedPreview) refreshedPreview.disabled = false;
+    if (refreshedApply) refreshedApply.disabled = !pendingAiEdits.has(writingId);
   }
 }
 
@@ -1002,7 +1157,7 @@ function renderParagraphEditResult(data, applied) {
   const candidates = data.ontology_update_candidates || [];
   return `
     <div class="paragraph-diff-card">
-      <strong>${applied ? '적용 완료' : 'AI 수정 미리보기'}</strong>
+      <strong>${applied ? '적용 완료' : 'AI 수정 미리보기 · 마음에 들면 "적용"을 누르세요'}</strong>
       <div class="sequence-strip compact-sequence">${workflow.map(step => `<span>${escapeHtml(step)}</span>`).join('')}</div>
       <div class="paragraph-diff-grid">
         <pre><b>수정 전</b>\n${escapeHtml(data.diff?.before || data.original_body || '')}</pre>
@@ -1015,6 +1170,7 @@ function renderParagraphEditResult(data, applied) {
 }
 
 async function handleWritingOntologyExtract(writingId) {
+  if (!(await saveIfDirty())) return;
   const instructionNode = document.getElementById(`ontology-extract-instruction-${writingId}`);
   const resultNode = document.getElementById(`ontology-extract-result-${writingId}`);
   const button = document.querySelector(`[data-ontology-extract-id="${CSS.escape(writingId)}"]`);
@@ -1025,13 +1181,7 @@ async function handleWritingOntologyExtract(writingId) {
     button.textContent = '설정 감지 중…';
   }
   try {
-    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/ontology-extract`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ instruction, model: document.getElementById('ontology-agent-model')?.value || undefined }),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    const data = await postJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/ontology-extract`, { instruction, model: document.getElementById('ontology-agent-model')?.value || undefined });
     if (data.extracted_candidates?.length) {
       const byId = new Map((workspacePayload.ontology_candidates || []).map(candidate => [candidate.id, candidate]));
       data.extracted_candidates.forEach(candidate => byId.set(candidate.id, candidate));
@@ -1040,7 +1190,7 @@ async function handleWritingOntologyExtract(writingId) {
     }
     if (resultNode) resultNode.innerHTML = renderWritingOntologyExtractResult(data);
   } catch (error) {
-    if (resultNode) resultNode.innerHTML = `<div class="card issue">설정 변화 감지 실패: ${escapeHtml(String(error))}</div>`;
+    if (resultNode) resultNode.innerHTML = `<div class="card issue">설정 변화 감지 실패: ${escapeHtml(errorText(error))}</div>`;
   } finally {
     if (button) {
       button.disabled = false;
@@ -1064,6 +1214,7 @@ function renderWritingOntologyExtractResult(data) {
 }
 
 async function handleWritingConsistencyCheck(writingId) {
+  if (!(await saveIfDirty())) return;
   const resultNode = document.getElementById(`consistency-check-result-${writingId}`);
   const button = document.querySelector(`[data-consistency-check-id="${CSS.escape(writingId)}"]`);
   if (resultNode) resultNode.innerHTML = '장면 연결, 시간 흐름, 설정 후보 상태를 점검 중입니다…';
@@ -1072,12 +1223,10 @@ async function handleWritingConsistencyCheck(writingId) {
     button.textContent = '점검 중…';
   }
   try {
-    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/consistency-check`);
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    const data = await fetchJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/consistency-check`);
     if (resultNode) resultNode.innerHTML = renderWritingConsistencyResult(data);
   } catch (error) {
-    if (resultNode) resultNode.innerHTML = `<div class="card issue">모순 검사 실패: ${escapeHtml(String(error))}</div>`;
+    if (resultNode) resultNode.innerHTML = `<div class="card issue">모순 검사 실패: ${escapeHtml(errorText(error))}</div>`;
   } finally {
     if (button) {
       button.disabled = false;
@@ -1111,35 +1260,52 @@ function renderWritingConsistencyResult(data) {
   `;
 }
 
-async function saveWritingDraft(writingId) {
+async function saveWritingDraft(writingId, { changeNote = null } = {}) {
   const titleNode = document.getElementById(`writing-title-${writingId}`);
   const bodyNode = document.getElementById(`writing-body-${writingId}`);
   const noteNode = document.getElementById(`writing-note-${writingId}`);
   const statusNode = document.getElementById(`writing-save-status-${writingId}`);
   const button = document.querySelector(`[data-save-writing-id="${CSS.escape(writingId)}"]`);
-  if (!titleNode || !bodyNode || !activeWorkspaceId) return;
+  if (!titleNode || !bodyNode || !activeWorkspaceId) return false;
+  const title = titleNode.value.trim();
+  if (!title) {
+    if (statusNode) statusNode.textContent = '저장 실패: 화 제목을 입력해 주세요.';
+    titleNode.focus();
+    return false;
+  }
+  const savedBody = bodyNode.value;
+  const cursor = { start: bodyNode.selectionStart, end: bodyNode.selectionEnd, scroll: bodyNode.scrollTop, focused: document.activeElement === bodyNode };
   if (statusNode) statusNode.textContent = '저장 중...';
   if (button) button.disabled = true;
   try {
-    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: titleNode.value.trim(),
-        body: bodyNode.value.trim(),
-        change_note: noteNode?.value?.trim() || '사용자 원고 저장',
-      }),
-    });
-    if (!response.ok) throw new Error(await response.text());
-    const payload = await response.json();
+    const payload = await postJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}`, {
+      title,
+      body: savedBody,
+      change_note: changeNote || noteNode?.value?.trim() || '사용자 원고 저장',
+    }, 'PUT');
     workspacePayload.writings = (workspacePayload.writings || []).map(writing => writing.id === writingId ? payload.writing : writing);
-    selectedWritingId = writingId;
-    renderWritings(workspacePayload.writings);
+    const editedSinceSave = bodyNode.value !== savedBody;
+    if (dirtyWritingId === writingId && !editedSinceSave) dirtyWritingId = null;
+    if (selectedWritingId === writingId) {
+      renderWritings(workspacePayload.writings);
+      renderExplorerWritingList(workspacePayload.writings);
+      const refreshedBody = document.getElementById(`writing-body-${writingId}`);
+      if (refreshedBody) {
+        refreshedBody.scrollTop = cursor.scroll;
+        if (cursor.focused) {
+          refreshedBody.focus();
+          refreshedBody.setSelectionRange(cursor.start, cursor.end);
+        }
+      }
+    }
     renderSettingMap(workspacePayload);
     const refreshedStatus = document.getElementById(`writing-save-status-${writingId}`);
-    if (refreshedStatus) refreshedStatus.textContent = `저장 완료 · 버전 ${payload.writing.revision}`;
+    if (refreshedStatus && dirtyWritingId !== writingId) refreshedStatus.textContent = `저장 완료 · 버전 ${payload.writing.revision}`;
+    return true;
   } catch (error) {
-    if (statusNode) statusNode.textContent = `저장 실패: ${String(error)}`;
+    if (statusNode) statusNode.textContent = `저장 실패: ${errorText(error)}`;
+    alert(`원고를 저장하지 못했어요: ${errorText(error)}`);
+    return false;
   } finally {
     if (button) button.disabled = false;
   }
@@ -1248,6 +1414,12 @@ async function handleNextEpisode(event) {
     episode_goal: document.getElementById('next-episode-goal').value.trim(),
     tone: document.getElementById('next-episode-tone').value.trim() || '장편 연재 톤',
   };
+  if (!payload.episode_goal) {
+    resultNode.insertAdjacentHTML('afterbegin', '<div class="card issue">이번 화 목표를 입력해 주세요.</div>');
+    document.getElementById('next-episode-goal').focus();
+    return;
+  }
+  if (!(await saveIfDirty())) return;
   button.disabled = true;
   button.textContent = '현재 화 작성 중…';
   const stopProgress = streamAgentProgress(resultNode, [
@@ -1256,21 +1428,18 @@ async function handleNextEpisode(event) {
     '원고를 작성하고 저장 준비 중입니다…',
   ], { title: '집필 Agent가 현재 화를 쓰고 있습니다' });
   try {
-    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/current-episode`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    const data = await postJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/current-episode`, payload);
     selectedWritingId = data.writing.id;
     stopProgress();
     await loadWorkspace(activeWorkspaceId);
     renderNextEpisodeLoop(data, { stream: true });
+    document.getElementById('writings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const statusNode = document.getElementById(`writing-save-status-${data.writing.id}`);
+    if (statusNode) statusNode.textContent = `AI가 쓴 원고를 저장했어요 · 버전 ${data.writing.revision} (이전 원고는 버전 기록에 있어요)`;
     await typewriterText(document.querySelector('[data-stream-target="current-writing"]'), data.writing.body || '', { speed: 8 });
   } catch (error) {
     stopProgress();
-    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">현재 화 작성 실패: ${escapeHtml(String(error))}</div>`);
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">현재 화 작성 실패: ${escapeHtml(errorText(error))}</div>`);
   } finally {
     button.disabled = false;
     button.textContent = '현재 화 이어쓰기';
@@ -1308,7 +1477,7 @@ function renderEpisodeCard(writing) {
         </div>
         <details class="version-history compact-version-history">
           <summary>버전 기록 · ${versions.length}개</summary>
-          ${versions.length ? `<div class="version-list">${versions.map(renderWritingVersion).join('')}</div>` : '<p class="muted">아직 이전 버전이 없습니다.</p>'}
+          ${versions.length ? `<div class="version-list">${versions.map(version => renderWritingVersion(version, writing.id)).join('')}</div>` : '<p class="muted">아직 이전 버전이 없습니다.</p>'}
         </details>
       </div>
     </article>
@@ -1353,7 +1522,7 @@ function renderEpisodeSupportCard(writing) {
         </div>
         <div class="writing-actions">
           <button type="button" data-paragraph-edit-id="${escapeHtml(writing.id)}">AI 수정 미리보기</button>
-          <button type="button" class="secondary-button" data-paragraph-apply-id="${escapeHtml(writing.id)}">적용</button>
+          <button type="button" class="secondary-button" data-paragraph-apply-id="${escapeHtml(writing.id)}" ${pendingAiEdits.has(writing.id) ? '' : 'disabled'}>적용</button>
           <button type="button" class="secondary-button" data-paragraph-cancel-id="${escapeHtml(writing.id)}">취소</button>
         </div>
         <div id="paragraph-edit-result-${escapeHtml(writing.id)}" class="paragraph-edit-result muted">수정 지시를 입력하면 원고 전체와 현재 설정을 기준으로 변경안을 만듭니다.</div>
@@ -1401,10 +1570,13 @@ function renderEpisodeSupportCard(writing) {
   `;
 }
 
-function renderWritingVersion(version) {
+function renderWritingVersion(version, writingId) {
   return `
     <div class="version-item">
-      <strong>버전 ${version.revision} · ${escapeHtml(version.change_note || '저장')}</strong>
+      <div class="version-item-head">
+        <strong>버전 ${version.revision} · ${escapeHtml(version.change_note || '저장')}</strong>
+        <button type="button" class="secondary-button" data-restore-writing-id="${escapeHtml(writingId)}" data-restore-revision="${escapeHtml(version.revision)}">이 버전 불러오기</button>
+      </div>
       <p class="muted">${escapeHtml(version.saved_at || '')}</p>
       <p>${escapeHtml(version.title || '')}</p>
       <pre>${escapeHtml(version.body || '')}</pre>
@@ -1739,9 +1911,7 @@ async function applyWorkspaceBlueprint(blueprint) {
       opening_scenes: blueprint.opening_scenes || [],
       plot_hooks: blueprint.plot_hooks || [],
     };
-    const response = await fetch('/api/workspaces', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const created = await response.json();
-    if (!response.ok) throw new Error(created.detail || JSON.stringify(created));
+    const created = await postJson('/api/workspaces', payload);
     activeWorkspaceId = created.id;
     selectedWritingId = created.writings?.[0]?.id || null;
     await loadWorkspaceIndex();
@@ -1754,7 +1924,7 @@ async function applyWorkspaceBlueprint(blueprint) {
     resultNode.insertAdjacentHTML('afterbegin', `<div class="card success-border"><strong>새 워크스페이스가 생성되었습니다.</strong><p>${escapeHtml(created.project.name)} 작업실로 바로 전환했습니다.</p></div>`);
     document.getElementById('workspace-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">워크스페이스 생성 실패: ${escapeHtml(String(error))}</div>`);
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">워크스페이스 생성 실패: ${escapeHtml(errorText(error))}</div>`);
   } finally {
     button.disabled = false;
     button.textContent = '설계안 적용';
@@ -1801,16 +1971,14 @@ async function handleWorkspaceChat(event) {
     '답변을 작성하는 중입니다…',
   ], { title: 'Agent가 답변을 준비하고 있습니다' });
   try {
-    const response = await fetch('/api/ai/workspaces/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    const data = await postJson('/api/ai/workspaces/chat', payload);
     stopProgress();
     renderWorkspaceChatResult(data, prompt, { stream: true });
     await typewriterText(document.querySelector('[data-stream-target="workspace-chat-answer"]'), data.answer || '');
     document.getElementById('workspace-chat-prompt').value = '';
   } catch (error) {
     stopProgress();
-    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">피드백/Q&A 실패: ${escapeHtml(String(error))}</div>`);
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">피드백/Q&A 실패: ${escapeHtml(errorText(error))}</div>`);
   } finally {
     button.disabled = false;
     button.textContent = '이어서 묻기';
@@ -1863,16 +2031,14 @@ async function handleOntologyAgentChat(event) {
     '답변과 설정 업데이트 후보를 나누는 중입니다…',
   ], { title: '설정 Agent가 작업 중입니다' });
   try {
-    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/ontology-agent/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    const data = await postJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/ontology-agent/chat`, payload);
     stopProgress();
     renderOntologyAgentResult(data, prompt, { stream: true });
     await typewriterText(document.querySelector('[data-stream-target="ontology-agent-answer"]'), data.answer || '');
     promptNode.value = '';
   } catch (error) {
     stopProgress();
-    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">설정 Agent 실패: ${escapeHtml(String(error))}</div>`);
+    resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">설정 Agent 실패: ${escapeHtml(errorText(error))}</div>`);
   } finally {
     button.disabled = false;
     button.textContent = '설정 Agent와 대화';
@@ -1892,12 +2058,10 @@ async function handleWorkspaceDesign(event) {
   document.getElementById('workspace-design-meta').textContent = '';
   resultNode.innerHTML = '<div class="card">AI가 장르 약속, 세계 규칙, 인물·세력·장소, 초기 설정집을 나누어 설계 중입니다…</div>';
   try {
-    const response = await fetch('/api/ai/workspaces/design', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    const data = await postJson('/api/ai/workspaces/design', payload);
     renderWorkspaceDesignResult(data);
   } catch (error) {
-    resultNode.innerHTML = `<div class="card issue">세계관 설계 실패: ${escapeHtml(String(error))}</div>`;
+    resultNode.innerHTML = `<div class="card issue">세계관 설계 실패: ${escapeHtml(errorText(error))}</div>`;
   } finally {
     button.disabled = false;
     button.textContent = 'AI 세계관 설계';
@@ -1923,12 +2087,10 @@ async function handleGenerate(event) {
   document.getElementById('generator-meta').textContent = '';
   resultNode.innerHTML = '<div class="card">Codex가 초안을 생성하고 있습니다…</div>';
   try {
-    const response = await fetch('/api/ai/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    const data = await postJson('/api/ai/generate', payload);
     renderGenerationResult(data);
   } catch (error) {
-    resultNode.innerHTML = `<div class="card issue">생성 실패: ${escapeHtml(String(error))}</div>`;
+    resultNode.innerHTML = `<div class="card issue">생성 실패: ${escapeHtml(errorText(error))}</div>`;
   } finally {
     button.disabled = false;
     button.textContent = '초안 생성';
@@ -1949,12 +2111,10 @@ async function handleSceneWorkflow(event) {
   document.getElementById('workflow-meta').textContent = '';
   resultNode.innerHTML = '<div class="card">계획가와 집필가, 검토자가 장면을 협업 중입니다…</div>';
   try {
-    const response = await fetch('/api/ai/workflows/scene', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    const data = await postJson('/api/ai/workflows/scene', payload);
     renderWorkflowResult(data);
   } catch (error) {
-    resultNode.innerHTML = `<div class="card issue">워크플로우 실패: ${escapeHtml(String(error))}</div>`;
+    resultNode.innerHTML = `<div class="card issue">워크플로우 실패: ${escapeHtml(errorText(error))}</div>`;
   } finally {
     button.disabled = false;
     button.textContent = '워크플로우 실행';
@@ -1977,12 +2137,10 @@ async function handleMarketWorkflow(event) {
   document.getElementById('market-workflow-meta').textContent = '';
   resultNode.innerHTML = '<div class="card">시장 조사, 집필, 편집 에이전트가 순서대로 작업 중입니다…</div>';
   try {
-    const response = await fetch('/api/ai/workflows/market-writing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    const data = await postJson('/api/ai/workflows/market-writing', payload);
     renderMarketWorkflowResult(data);
   } catch (error) {
-    resultNode.innerHTML = `<div class="card issue">시퀀스 실패: ${escapeHtml(String(error))}</div>`;
+    resultNode.innerHTML = `<div class="card issue">시퀀스 실패: ${escapeHtml(errorText(error))}</div>`;
   } finally {
     button.disabled = false;
     button.textContent = '시퀀스 실행';
@@ -2001,12 +2159,10 @@ async function handleAnalysis(event) {
   button.textContent = '분석 중…';
   resultNode.innerHTML = '<div class="card">본문에서 설정 변화를 찾는 중입니다…</div>';
   try {
-    const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/analyze-text`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+    const data = await postJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/analyze-text`, payload);
     resultNode.innerHTML = `<div class="card"><h3>${escapeHtml(data.title)}</h3>${renderImpact(data.impact)}</div>`;
   } catch (error) {
-    resultNode.innerHTML = `<div class="card issue">분석 실패: ${escapeHtml(String(error))}</div>`;
+    resultNode.innerHTML = `<div class="card issue">분석 실패: ${escapeHtml(errorText(error))}</div>`;
   } finally {
     button.disabled = false;
     button.textContent = '변화 분석';
@@ -2021,8 +2177,23 @@ async function boot() {
   await loadWorkspaceIndex();
   await Promise.all([loadWorkspace(activeWorkspaceId), loadCodexStatus()]);
   document.getElementById('workspace-select').addEventListener('change', async event => {
+    if (!(await saveIfDirty())) {
+      event.target.value = activeWorkspaceId;
+      return;
+    }
     await loadWorkspace(event.target.value);
     markActiveWorkspace();
+  });
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      if (selectedWritingId && document.getElementById(`writing-body-${selectedWritingId}`)) saveWritingDraft(selectedWritingId);
+    }
+  });
+  window.addEventListener('beforeunload', event => {
+    if (!dirtyWritingId) return;
+    event.preventDefault();
+    event.returnValue = '';
   });
   document.getElementById('mode').addEventListener('change', toggleSceneFields);
   document.getElementById('generator-form').addEventListener('submit', handleGenerate);
@@ -2041,5 +2212,5 @@ async function boot() {
 }
 
 boot().catch((error) => {
-  document.body.insertAdjacentHTML('beforeend', `<pre class="card">화면 로딩 실패: ${escapeHtml(String(error))}</pre>`);
+  document.body.insertAdjacentHTML('beforeend', `<pre class="card">화면 로딩 실패: ${escapeHtml(errorText(error))}</pre>`);
 });

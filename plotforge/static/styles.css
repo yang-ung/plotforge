@@ -1109,3 +1109,14 @@ body.is-resizing-panel { cursor: col-resize; user-select: none; }
   .ide-status-bar { position: fixed; left: 0; right: 0; bottom: 0; min-height: 34px; z-index: 40; padding-bottom: env(safe-area-inset-bottom); }
   .ide-status-bar span:nth-child(n+3) { display: none; }
 }
+
+/* Writing flow: new episode, unsaved state, version restore */
+.explorer-new-writing { width: 100%; min-height: 36px; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: transparent; color: var(--accent-2); border: 1px dashed var(--border); font-weight: 700; font-size: 13px; text-align: left; }
+.explorer-new-writing:hover { background: rgba(34,211,238,0.08); }
+.writing-save-line .unsaved { color: #fbbf24; }
+button.secondary-button:disabled { cursor: not-allowed; opacity: 0.45; }
+.version-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.version-item-head button { min-height: 32px; padding: 6px 10px; font-size: 12px; }
+@media (max-width: 760px) {
+  .explorer-new-writing { flex: 0 0 auto; width: auto; min-height: 44px; margin-top: 0; border-radius: 14px; white-space: nowrap; }
+}

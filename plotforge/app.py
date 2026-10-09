@@ -5,8 +5,9 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -22,6 +23,7 @@ from plotforge.codex import (
 from plotforge.ontology import StoryWorkspace, build_demo_workspace
 from plotforge.workspaces import (
     CreateWorkspaceRequest,
+    CreateWritingRequest,
     NextEpisodeRequest,
     OntologyAgentChatRequest,
     ParagraphEditRequest,
@@ -35,6 +37,7 @@ from plotforge.workspaces import (
     chat_about_ontology,
     check_writing_consistency,
     create_workspace,
+    create_writing,
     decide_ontology_candidate,
     edit_writing_with_ai,
     edit_writing_paragraph,
@@ -84,6 +87,10 @@ def create_app(
             return build_workspace_registry()["royal-mystery"].workspace
         return load_workspace()
 
+    @app.exception_handler(Exception)
+    async def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse(status_code=500, content={"detail": "서버에서 예상하지 못한 오류가 났어요. 잠시 후 다시 시도해 주세요."})
+
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
         workspace = current_workspace()
@@ -124,17 +131,24 @@ def create_app(
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace not found") from None
 
+    @app.post("/api/workspaces/{workspace_id}/writings")
+    def create_workspace_writing(workspace_id: str, request: CreateWritingRequest) -> dict:
+        try:
+            return create_writing(workspace_id, request)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="workspace not found") from None
+
     @app.post("/api/workspaces/{workspace_id}/writings/current-episode")
     def generate_current_episode_route(workspace_id: str, request: NextEpisodeRequest) -> dict:
         try:
-            return generate_next_episode(workspace_id, request, codex_service=service)
+            return _ai_call(generate_next_episode, workspace_id, request, codex_service=service)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace or writing not found") from None
 
     @app.post("/api/workspaces/{workspace_id}/writings/next-episode")
     def generate_next_episode_route(workspace_id: str, request: NextEpisodeRequest) -> dict:
         try:
-            return generate_next_episode(workspace_id, request, codex_service=service)
+            return _ai_call(generate_next_episode, workspace_id, request, codex_service=service)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace or writing not found") from None
 
@@ -148,14 +162,14 @@ def create_app(
     @app.post("/api/workspaces/{workspace_id}/writings/{writing_id}/ai-edit")
     def edit_workspace_writing_with_ai(workspace_id: str, writing_id: str, request: WritingAiEditRequest) -> dict:
         try:
-            return edit_writing_with_ai(workspace_id, writing_id, request)
+            return _ai_call(edit_writing_with_ai, workspace_id, writing_id, request, codex_service=service)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace or writing not found") from None
 
     @app.post("/api/workspaces/{workspace_id}/writings/{writing_id}/ontology-extract")
     def extract_workspace_writing_ontology(workspace_id: str, writing_id: str, request: WritingOntologyExtractRequest) -> dict:
         try:
-            return extract_ontology_from_writing(workspace_id, writing_id, request, codex_service=service)
+            return _ai_call(extract_ontology_from_writing, workspace_id, writing_id, request, codex_service=service)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace or writing not found") from None
 
@@ -176,7 +190,7 @@ def create_app(
     @app.post("/api/workspaces/{workspace_id}/ontology-agent/chat")
     def chat_workspace_ontology_agent(workspace_id: str, request: OntologyAgentChatRequest) -> dict:
         try:
-            return chat_about_ontology(workspace_id, request, codex_service=service)
+            return _ai_call(chat_about_ontology, workspace_id, request, codex_service=service)
         except KeyError:
             raise HTTPException(status_code=404, detail="workspace not found") from None
 
@@ -227,12 +241,12 @@ def create_app(
     @app.post("/api/ai/generate")
     def codex_generate(request: CodexGenerateRequest) -> dict:
         workspace = current_workspace()
-        result = service.generate(request, workspace=workspace)
+        result = _ai_call(service.generate, request, workspace=workspace)
         return result.model_dump()
 
     @app.post("/api/ai/workspaces/design")
     def ai_workspace_design(request: WorkspaceDesignRequest) -> dict:
-        result = service.generate_workspace_design(request)
+        result = _ai_call(service.generate_workspace_design, request)
         return result.model_dump()
 
     @app.post("/api/ai/workspaces/chat")
@@ -244,7 +258,7 @@ def create_app(
             workspace = registry[request.workspace_id].workspace
         else:
             workspace = current_workspace()
-        result = service.chat_about_workspace(request, workspace=workspace)
+        result = _ai_call(service.chat_about_workspace, request, workspace=workspace)
         return result.model_dump()
 
     @app.post("/api/ai/workflows/scene")
@@ -252,7 +266,7 @@ def create_app(
         workspace = current_workspace()
         if request.scene_id not in workspace.scenes:
             raise HTTPException(status_code=404, detail="scene not found")
-        result = service.generate_scene_workflow(request, workspace=workspace)
+        result = _ai_call(service.generate_scene_workflow, request, workspace=workspace)
         return result.model_dump()
 
     @app.post("/api/ai/workflows/market-writing")
@@ -267,10 +281,32 @@ def create_app(
                 raise HTTPException(status_code=404, detail="episode not found")
         else:
             workspace = current_workspace()
-        result = service.generate_market_writing_workflow(request, workspace=workspace)
+        result = _ai_call(service.generate_market_writing_workflow, request, workspace=workspace)
         return result.model_dump()
 
     return app
+
+
+def _ai_call(fn, *args, **kwargs):
+    """Run an AI-backed operation and turn AI failures into a readable 503."""
+    try:
+        return fn(*args, **kwargs)
+    except (HTTPException, KeyError):
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=_ai_error_message(exc)) from exc
+
+
+def _ai_error_message(exc: Exception) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        if exc.response.status_code in (401, 403):
+            return "AI 로그인이 만료됐어요. 서버의 AI 로그인 상태를 확인해 주세요."
+        return f"AI 서버가 요청을 처리하지 못했어요 (HTTP {exc.response.status_code}). 잠시 후 다시 시도해 주세요."
+    if isinstance(exc, httpx.HTTPError):
+        return "AI 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요."
+    if isinstance(exc, ValueError):
+        return "AI 응답을 해석하지 못했어요. 다시 시도해 주세요."
+    return f"AI를 사용할 수 없어요: {exc}"
 
 
 def _configured_workspace_path() -> Path | None:

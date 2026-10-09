@@ -211,6 +211,8 @@ class CodexService(Protocol):
 
     def generate_current_writing(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]: ...
 
+    def revise_writing(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]: ...
+
     def extract_ontology_from_writing(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]: ...
 
     def generate_scene_workflow(
@@ -367,6 +369,29 @@ class PlotForgeCodexService:
             "model": model,
             "title": str(payload.get("title") or ""),
             "body": str(payload.get("body") or payload.get("draft") or ""),
+            "ontology_changes": changes,
+            "raw_text": raw_text,
+        }
+
+    def revise_writing(self, request: dict[str, Any], *, context: dict[str, Any]) -> dict[str, Any]:
+        runtime = self._get_runtime()
+        models = self._get_models(str(runtime.get("api_key", "")))
+        requested_model = str(request.get("model") or "") or None
+        model = self._resolve_workflow_model(requested_model, models=models)
+        raw_text = self._request_text(
+            base_url=str(runtime["base_url"]),
+            api_key=str(runtime["api_key"]),
+            model=model,
+            instructions=self._build_instructions("writing_revision"),
+            user_prompt=self._build_writing_revision_prompt(request, context),
+        )
+        payload = extract_json_object(raw_text)
+        changes = payload.get("ontology_changes") or []
+        if not isinstance(changes, list):
+            changes = []
+        return {
+            "model": model,
+            "body": str(payload.get("body") or ""),
             "ontology_changes": changes,
             "raw_text": raw_text,
         }
@@ -645,6 +670,14 @@ class PlotForgeCodexService:
                 "Return a complete replacement body for the same current episode, not just notes. "
                 '{"title": str, "body": str, "ontology_changes": [{"change_type": "추가|수정|삭제", "target_type": "Entity|Relation|State|Event|Knowledge|Scene|Constraint|Time", "target_name": str, "description": str}]}.'
             )
+        if mode == "writing_revision":
+            return (
+                f"{base} You are the Manuscript Editor Agent inside PlotForge. "
+                "Revise the given episode manuscript according to the writer's instruction while keeping its events, facts, and voice unless the instruction asks otherwise. "
+                "Use the provided ontology to stay consistent. Return the complete revised body, never notes about the revision. "
+                "If the revision introduces or sharpens a setting fact, relation, state, event, knowledge, scene, constraint, or time rule, list it in ontology_changes for later review. "
+                '{"body": str, "ontology_changes": [{"change_type": "추가|수정|삭제", "target_type": "Entity|Relation|State|Event|Knowledge|Scene|Constraint|Time", "target_name": str, "description": str}]}.'
+            )
         if mode == "setting":
             return (
                 f"{base} Build rich but concise setting material for a novel ontology workspace. "
@@ -768,6 +801,32 @@ class PlotForgeCodexService:
                 "3. 사용자 추출 지시 문장 자체, 일반 요약, 메모는 후보가 아니다.",
                 "4. conflicts에는 기존 온톨로지와 원고 사이의 모순/애매함만 기록한다.",
                 "5. Return only the JSON object required by the system prompt.",
+            ]
+        )
+
+    def _build_writing_revision_prompt(self, request: dict[str, Any], context: dict[str, Any]) -> str:
+        manuscript = context.get("manuscript") or {}
+        return "\n".join(
+            [
+                "전체 온톨로지 컨텍스트:",
+                json.dumps(context.get("ontology") or {}, ensure_ascii=False),
+                "전체/이전 화 요약 컨텍스트:",
+                json.dumps(context.get("writings") or [], ensure_ascii=False),
+                "수정할 화 원고:",
+                json.dumps(
+                    {
+                        "title": manuscript.get("title"),
+                        "episode": manuscript.get("episode"),
+                        "body": manuscript.get("body"),
+                    },
+                    ensure_ascii=False,
+                ),
+                f"작가의 수정 지시: {request.get('instruction') or ''}",
+                "작업 지침:",
+                "1. 수정 지시에 맞게 원고 전체를 고쳐 쓴 완성본을 body에 넣는다.",
+                "2. 지시가 없는 부분의 사건과 사실은 바꾸지 않는다.",
+                "3. 수정 내용에 대한 설명이나 메모를 본문에 넣지 않는다.",
+                "4. Return only the JSON object required by the system prompt.",
             ]
         )
 

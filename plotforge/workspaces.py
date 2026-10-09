@@ -47,8 +47,13 @@ class WritingTextRequest(BaseModel):
 
 class UpdateWritingRequest(BaseModel):
     title: str = Field(min_length=1)
-    body: str = Field(min_length=1)
+    body: str = Field(default="")
     change_note: str = Field(default="사용자 원고 저장")
+
+
+class CreateWritingRequest(BaseModel):
+    title: str = Field(default="")
+    body: str = Field(default="")
 
 
 class NextEpisodeRequest(BaseModel):
@@ -66,6 +71,11 @@ class ParagraphEditRequest(BaseModel):
 class WritingAiEditRequest(BaseModel):
     instruction: str = Field(min_length=1)
     apply: bool = False
+    model: str | None = None
+    # When applying a preview the writer already reviewed, the client sends the
+    # previewed body back so the saved text is exactly what they saw.
+    revised_body: str | None = None
+    ontology_update_candidates: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class OntologyAgentChatRequest(BaseModel):
@@ -310,6 +320,41 @@ def update_writing(workspace_id: str, writing_id: str, request: UpdateWritingReq
     }
 
 
+def create_writing(workspace_id: str, request: CreateWritingRequest) -> dict[str, Any]:
+    registry = build_workspace_registry()
+    if workspace_id not in registry:
+        raise KeyError(workspace_id)
+    bundle = registry[workspace_id]
+    episode = max((int(item.get("episode") or item.get("chapter") or 0) for item in bundle.writings), default=0) + 1
+    chapter = max((int(item.get("chapter") or item.get("episode") or 0) for item in bundle.writings), default=0) + 1
+    existing_ids = {str(item.get("id")) for item in bundle.writings}
+    writing_id = f"episode_{workspace_id}_{episode:02d}"
+    suffix = 2
+    while writing_id in existing_ids:
+        writing_id = f"episode_{workspace_id}_{episode:02d}_{suffix}"
+        suffix += 1
+    title = request.title.strip() or "제목 없음"
+    if not re.match(r"^\d+화 · ", title):
+        title = f"{episode}화 · {title}"
+    now = _utc_now_iso()
+    writing = {
+        "id": writing_id,
+        "episode": episode,
+        "title": title,
+        "scene_id": "",
+        "chapter": chapter,
+        "body": request.body,
+        "ontology_changes": [],
+        "revision": 1,
+        "created_at": now,
+        "updated_at": now,
+        "versions": [],
+    }
+    _CUSTOM_WRITING_ADDITIONS.setdefault(workspace_id, []).append(writing)
+    _save_custom_workspaces()
+    return {"workspace_id": workspace_id, "writing": _writing_payload(writing, bundle.workspace)}
+
+
 def edit_writing_paragraph(workspace_id: str, writing_id: str, request: ParagraphEditRequest) -> dict[str, Any]:
     registry = build_workspace_registry()
     if workspace_id not in registry:
@@ -350,7 +395,13 @@ def edit_writing_paragraph(workspace_id: str, writing_id: str, request: Paragrap
     return payload
 
 
-def edit_writing_with_ai(workspace_id: str, writing_id: str, request: WritingAiEditRequest) -> dict[str, Any]:
+def edit_writing_with_ai(
+    workspace_id: str,
+    writing_id: str,
+    request: WritingAiEditRequest,
+    *,
+    codex_service: Any | None = None,
+) -> dict[str, Any]:
     registry = build_workspace_registry()
     if workspace_id not in registry:
         raise KeyError(workspace_id)
@@ -361,21 +412,42 @@ def edit_writing_with_ai(workspace_id: str, writing_id: str, request: WritingAiE
         raise KeyError(writing_id)
     original_body = str(existing.get("body", ""))
     context = _agent_context_for_workspace(workspace, bundle, manuscript=existing)
-    revised_body = _revise_full_manuscript(original_body, request.instruction, context)
-    conflict_issues = _paragraph_conflict_issues(revised_body, workspace, existing)
-    candidates = _extract_ontology_candidates_from_text(
+    title = str(existing.get("title") or "화 원고")
+    model = request.model
+    if request.apply and request.revised_body is not None:
+        revised_body = request.revised_body
+        raw_candidates = request.ontology_update_candidates
+    else:
+        if codex_service is None or not hasattr(codex_service, "revise_writing"):
+            raise RuntimeError("AI 서비스가 연결되어 있지 않아 원고를 수정할 수 없어요.")
+        agent_payload = codex_service.revise_writing(
+            {
+                "workspace_id": workspace_id,
+                "writing_id": writing_id,
+                "instruction": request.instruction,
+                "model": request.model,
+            },
+            context=context,
+        )
+        revised_body = str(agent_payload.get("body") or "").strip()
+        if not revised_body:
+            raise ValueError("AI가 수정한 원고를 돌려주지 않았어요.")
+        raw_candidates = agent_payload.get("ontology_changes") or []
+        model = agent_payload.get("model") or model
+    candidates = _normalize_agent_ontology_candidates(
         workspace_id,
-        request.instruction + "\n" + revised_body,
+        [candidate for candidate in raw_candidates if isinstance(candidate, dict)],
         source="writing_ai_edit",
-        title=str(existing.get("title") or "AI 수정"),
+        title=title,
     )
     payload: dict[str, Any] = {
         "workspace_id": workspace_id,
         "writing_id": writing_id,
+        "model": model,
         "original_body": original_body,
         "revised_body": revised_body,
         "diff": {"before": original_body, "after": revised_body},
-        "conflict_issues": conflict_issues,
+        "conflict_issues": _paragraph_conflict_issues(revised_body, workspace, existing),
         "ontology_update_candidates": candidates,
         "agent_context": context,
         "workflow": ["현재 설정 기반 흐름 구성", "원고 작성", "설정 변화 확인"],
@@ -384,14 +456,11 @@ def edit_writing_with_ai(workspace_id: str, writing_id: str, request: WritingAiE
         applied = update_writing(
             workspace_id,
             writing_id,
-            UpdateWritingRequest(
-                title=str(existing.get("title") or "화 원고"),
-                body=revised_body,
-                change_note=f"AI 수정: {request.instruction}",
-            ),
+            UpdateWritingRequest(title=title, body=revised_body, change_note=f"AI 수정: {request.instruction}"),
         )
         payload["writing"] = applied["writing"]
-        _add_custom_ontology_candidates(workspace_id, candidates)
+        if candidates:
+            _add_custom_ontology_candidates(workspace_id, candidates)
     return payload
 
 
@@ -623,21 +692,6 @@ def _revise_paragraph(original: str, instruction: str) -> str:
     return f"{original}\n문체를 유지한 보강: {sentence}. 감정과 단서가 과장되지 않도록 기존 장면의 호흡에 맞춘다."
 
 
-def _revise_full_manuscript(original: str, instruction: str, context: dict[str, Any]) -> str:
-    sentence = instruction.strip().rstrip(".")
-    ontology_names = [item["name"] for item in context["ontology"]["entities"][:3]]
-    focus = ", ".join(ontology_names) or "현재 설정"
-    return "\n".join(
-        [
-            original.rstrip(),
-            "",
-            f"AI 수정 반영: {sentence}.",
-            f"설정 기준점({focus})을 유지하면서 장면의 인과와 감정선을 보강한다.",
-            "설정 변화 확인: 새 지식·관계·상태 후보는 승인 전까지 원고 메모로만 남긴다.",
-        ]
-    )
-
-
 def _agent_context_for_workspace(workspace: StoryWorkspace, bundle: WorkspaceBundle, manuscript: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "project": workspace.project.model_dump(),
@@ -659,45 +713,6 @@ def _agent_context_for_workspace(workspace: StoryWorkspace, bundle: WorkspaceBun
         ],
         "manuscript": manuscript or {},
     }
-
-
-def _extract_ontology_candidates_from_text(workspace_id: str, text: str, *, source: str, title: str) -> list[dict[str, Any]]:
-    candidates: list[dict[str, Any]] = []
-    lowered = text.lower()
-    patterns = [
-        ("지식", "왕실 서기관", "익명 편지의 발신자를 왕실 서기관으로 검토합니다."),
-        ("관계", "시온 → 은폐 → 독살 정황", "시온이 독살 정황을 숨긴 관계 후보입니다."),
-        ("상태", "시온의 동요", "원고 수정으로 시온의 감정 상태가 더 선명해졌습니다."),
-    ]
-    for target_type, target_name, description in patterns:
-        if any(token in text for token in target_name.replace("→", " ").split()) or target_name.replace(" → ", "") in lowered:
-            candidates.append(
-                {
-                    "id": _unique_candidate_id(workspace_id, source, target_name),
-                    "status": "pending",
-                    "change_type": "추가" if target_type != "관계" else "수정",
-                    "target_type": target_type,
-                    "target_name": target_name,
-                    "description": description,
-                    "title": title,
-                    "source": source,
-                }
-            )
-    if not candidates:
-        target = _summarize_text(text, limit=28) or "대화 기반 온톨로지 후보"
-        candidates.append(
-            {
-                "id": _unique_candidate_id(workspace_id, source, target),
-                "status": "pending",
-                "change_type": "추가",
-                "target_type": "메모",
-                "target_name": target,
-                "description": "AI Agent 대화에서 추출한 검토 후보입니다.",
-                "title": title,
-                "source": source,
-            }
-        )
-    return candidates
 
 
 def _normalize_agent_ontology_candidates(
@@ -1255,13 +1270,14 @@ def _apply_writing_overrides(registry: dict[str, WorkspaceBundle]) -> None:
         if not bundle:
             continue
         by_id = {str(writing.get("id")): dict(writing) for writing in bundle.writings}
-        for writing_id, override in _CUSTOM_WRITING_OVERRIDES.get(workspace_id, {}).items():
-            if writing_id in by_id:
-                by_id[writing_id] = {**by_id[writing_id], **override}
+        # Additions first so that later saves (overrides) of an added episode win.
         for addition in _CUSTOM_WRITING_ADDITIONS.get(workspace_id, []):
             addition_id = str(addition.get("id") or "")
             if addition_id and addition_id not in by_id:
                 by_id[addition_id] = dict(addition)
+        for writing_id, override in _CUSTOM_WRITING_OVERRIDES.get(workspace_id, {}).items():
+            if writing_id in by_id:
+                by_id[writing_id] = {**by_id[writing_id], **override}
         bundle.writings[:] = list(by_id.values())
 
 

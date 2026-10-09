@@ -1121,7 +1121,10 @@ def test_scene_generation_prompt_includes_approved_settings(tmp_path, monkeypatc
     client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{candidate['id']}/approve")
     client.post("/api/ai/generate", json={"workspace_id": "royal-mystery", "mode": "scene", "prompt": "p", "chapter": 4, "pov_character_id": "char_arin"})
 
-    assert any(candidate["target_name"] in note for note in RecordingAgent.workspace.approved_notes)
+    assert any(
+        candidate["target_name"] in note and candidate["change_type"] in note
+        for note in RecordingAgent.workspace.approved_notes
+    )
     from plotforge.codex import CodexGenerateRequest, PlotForgeCodexService
 
     prompt = PlotForgeCodexService()._build_user_prompt(

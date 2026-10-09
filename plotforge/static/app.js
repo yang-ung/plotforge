@@ -236,8 +236,10 @@ let creatingWriting = false;
 async function handleCreateWriting() {
   if (creatingWriting) return;
   creatingWriting = true;
+  let unlockEditors = () => {};
   try {
     if (!(await saveIfDirty())) return;
+    unlockEditors = lockEditorsForNavigation();
     // Saving may re-render the explorer, so look the button up again.
     const button = document.querySelector('[data-new-writing]');
     if (button) {
@@ -254,6 +256,7 @@ async function handleCreateWriting() {
   } catch (error) {
     alert(`새 화를 만들지 못했어요: ${errorText(error)}`);
   } finally {
+    unlockEditors();
     creatingWriting = false;
     const refreshed = document.querySelector('[data-new-writing]');
     if (refreshed) {
@@ -292,6 +295,15 @@ async function saveIfDirty() {
   return !dirtyWritingId;
 }
 
+// Call after saveIfDirty() succeeds and before navigating away: text typed into
+// the old editor while the next screen loads would otherwise be dropped.
+function lockEditorsForNavigation() {
+  const nodes = [...document.querySelectorAll('[id^="writing-body-"], [id^="writing-title-"]')]
+    .filter(node => !node.readOnly);
+  nodes.forEach(node => { node.readOnly = true; });
+  return () => nodes.forEach(node => { if (node.isConnected) node.readOnly = false; });
+}
+
 function renderWorkspaceList(workspaces) {
   document.getElementById('workspace-list').innerHTML = workspaces.map(item => `
     <button class="workspace-chip" data-workspace-id="${item.id}" type="button">
@@ -304,8 +316,13 @@ function renderWorkspaceList(workspaces) {
   document.querySelectorAll('.workspace-chip').forEach(button => {
     button.addEventListener('click', async () => {
       if (!(await saveIfDirty())) return;
+      const unlockEditors = lockEditorsForNavigation();
       document.getElementById('workspace-select').value = button.dataset.workspaceId;
-      await loadWorkspace(button.dataset.workspaceId);
+      try {
+        await loadWorkspace(button.dataset.workspaceId);
+      } finally {
+        unlockEditors();
+      }
       markActiveWorkspace();
     });
   });
@@ -1952,6 +1969,7 @@ function renderWorkspaceDesignResult(payload) {
 
 async function applyWorkspaceBlueprint(blueprint) {
   if (!(await saveIfDirty())) return;
+  const unlockEditors = lockEditorsForNavigation();
   const button = document.getElementById('workspace-apply-button');
   const resultNode = document.getElementById('workspace-design-result');
   button.disabled = true;
@@ -1985,6 +2003,7 @@ async function applyWorkspaceBlueprint(blueprint) {
   } catch (error) {
     resultNode.insertAdjacentHTML('afterbegin', `<div class="card issue">워크스페이스 생성 실패: ${escapeHtml(errorText(error))}</div>`);
   } finally {
+    unlockEditors();
     button.disabled = false;
     button.textContent = '설계안 적용';
   }
@@ -2242,7 +2261,12 @@ async function boot() {
       event.target.value = activeWorkspaceId;
       return;
     }
-    await loadWorkspace(event.target.value);
+    const unlockEditors = lockEditorsForNavigation();
+    try {
+      await loadWorkspace(event.target.value);
+    } finally {
+      unlockEditors();
+    }
     markActiveWorkspace();
   });
   document.addEventListener('keydown', event => {

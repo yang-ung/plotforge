@@ -279,12 +279,17 @@ function markWritingDirty(writingId) {
 }
 
 async function saveIfDirty() {
-  if (!dirtyWritingId) return true;
-  if (!document.getElementById(`writing-body-${dirtyWritingId}`)) {
-    dirtyWritingId = null;
-    return true;
+  // Edits typed while a save is in flight keep the draft dirty; save again so
+  // callers never navigate away from (and re-render over) unsaved text.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    if (!dirtyWritingId) return true;
+    if (!document.getElementById(`writing-body-${dirtyWritingId}`)) {
+      dirtyWritingId = null;
+      return true;
+    }
+    if (!(await saveWritingDraft(dirtyWritingId))) return false;
   }
-  return saveWritingDraft(dirtyWritingId);
+  return !dirtyWritingId;
 }
 
 function renderWorkspaceList(workspaces) {

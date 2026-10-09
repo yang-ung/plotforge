@@ -961,9 +961,11 @@ def _retire_episode_candidates(workspace_id: str, bundle: WorkspaceBundle, writi
     decisions. Already-approved changes are kept as standalone approved candidates.
     """
     decisions = _CUSTOM_ONTOLOGY_DECISIONS.get(workspace_id, {})
+    positional_prefix = f"candidate_{writing_id}_"
     kept: list[dict[str, Any]] = []
     for candidate in ontology_candidates_for_bundle(workspace_id, bundle, include_decided=True):
-        if candidate.get("writing_id") != writing_id or candidate["id"] not in decisions:
+        # Stored candidates (archived approvals, AI suggestions) have stable ids; leave their decisions alone.
+        if not candidate["id"].startswith(positional_prefix) or candidate["id"] not in decisions:
             continue
         if decisions.pop(candidate["id"]) == "approved":
             kept.append(

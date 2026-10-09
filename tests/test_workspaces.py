@@ -1195,6 +1195,14 @@ def test_rewriting_an_episode_does_not_pass_old_approvals_to_new_changes(tmp_pat
     assert approved_name not in [item["target_name"] for item in reloaded["approved_updates"]]
     assert archived_id in {item["id"] for item in reloaded["ontology_candidates"]}
 
+    # ...and a later rewrite of the same episode must not bring it back.
+    assert client.post(
+        "/api/workspaces/royal-mystery/writings/current-episode",
+        json={"writing_id": "episode_royal_02", "episode_goal": "다시 추적"},
+    ).status_code == 200
+    rewritten = client.get("/api/workspaces/royal-mystery").json()
+    assert approved_name not in [item["target_name"] for item in rewritten["approved_updates"]]
+
 
 def test_successive_rewrites_keep_each_approved_version_of_a_target(tmp_path, monkeypatch) -> None:
     _reset_store(tmp_path, monkeypatch)

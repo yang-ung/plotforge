@@ -647,3 +647,58 @@ def test_codex_cli_refresh_uses_cli_result_when_refresh_token_was_already_used(t
     data = codex_module._refresh_codex_tokens_locked(auth_path)
 
     assert data["tokens"]["access_token"] == cli_token
+
+
+def test_codex_cli_refresh_leaves_a_new_login_untouched(tmp_path, monkeypatch) -> None:
+    import time
+
+    import plotforge.codex as codex_module
+
+    auth_path = tmp_path / "auth.json"
+    auth_path.write_text(
+        json.dumps({"tokens": {"access_token": _fake_jwt(time.time() - 10), "refresh_token": "r-old", "account_id": "old"}}),
+        encoding="utf-8",
+    )
+    new_login = {"tokens": {"access_token": _fake_jwt(time.time() + 3600), "refresh_token": "r-other", "account_id": "new"}}
+
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            auth_path.write_text(json.dumps(new_login), encoding="utf-8")
+            return {"access_token": _fake_jwt(time.time() + 3600), "refresh_token": "r-mine"}
+
+    monkeypatch.setattr(codex_module.httpx, "post", lambda *a, **k: FakeResponse())
+
+    data = codex_module._refresh_codex_tokens_locked(auth_path)
+
+    assert data["tokens"]["refresh_token"] == "r-mine"
+    assert json.loads(auth_path.read_text(encoding="utf-8")) == new_login
+
+
+def test_codex_cli_refresh_waits_for_cli_to_save_its_refresh(tmp_path, monkeypatch) -> None:
+    import threading
+    import time
+
+    import plotforge.codex as codex_module
+
+    auth_path = tmp_path / "auth.json"
+    auth_path.write_text(
+        json.dumps({"tokens": {"access_token": _fake_jwt(time.time() - 10), "refresh_token": "r-old"}}), encoding="utf-8"
+    )
+    cli_token = _fake_jwt(time.time() + 3600)
+
+    def cli_saves_later(*args, **kwargs):
+        threading.Timer(
+            1.0,
+            lambda: auth_path.write_text(json.dumps({"tokens": {"access_token": cli_token, "refresh_token": "r-cli"}}), encoding="utf-8"),
+        ).start()
+        request = codex_module.httpx.Request("POST", codex_module.CODEX_OAUTH_TOKEN_URL)
+        raise codex_module.httpx.HTTPStatusError("reused", request=request, response=codex_module.httpx.Response(401, request=request))
+
+    monkeypatch.setattr(codex_module.httpx, "post", cli_saves_later)
+
+    data = codex_module._refresh_codex_tokens_locked(auth_path)
+
+    assert data["tokens"]["access_token"] == cli_token

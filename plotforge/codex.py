@@ -1197,13 +1197,14 @@ def _jwt_expiry(token: str) -> float | None:
 
 
 def _refresh_codex_tokens(auth_path: Path, data: dict[str, Any]) -> dict[str, Any]:
-    tokens = data["tokens"]
+    tokens = dict(data["tokens"])
+    used_refresh_token = tokens["refresh_token"]
     response = httpx.post(
         CODEX_OAUTH_TOKEN_URL,
         json={
             "client_id": CODEX_OAUTH_CLIENT_ID,
             "grant_type": "refresh_token",
-            "refresh_token": tokens["refresh_token"],
+            "refresh_token": used_refresh_token,
             "scope": "openid profile email",
         },
         timeout=30,
@@ -1213,13 +1214,13 @@ def _refresh_codex_tokens(auth_path: Path, data: dict[str, Any]) -> dict[str, An
     for key in ("id_token", "access_token", "refresh_token"):
         if fresh.get(key):
             tokens[key] = fresh[key]
-    data["last_refresh"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    # Keep anything the Codex CLI wrote meanwhile; only the tokens are ours to replace.
-    latest = json.loads(auth_path.read_text(encoding="utf-8"))
-    if isinstance(latest, dict):
-        latest["tokens"] = {**(latest.get("tokens") or {}), **tokens}
-        latest["last_refresh"] = data["last_refresh"]
-        data = latest
+    refreshed = {**data, "tokens": tokens, "last_refresh": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    latest = _read_codex_auth(auth_path)
+    if (latest.get("tokens") or {}).get("refresh_token") != used_refresh_token:
+        # The Codex CLI refreshed or a different login was saved meanwhile; leave its file alone.
+        return refreshed
+    # Only the tokens are ours to replace; keep anything else the Codex CLI wrote.
+    data = {**latest, "tokens": {**(latest.get("tokens") or {}), **tokens}, "last_refresh": refreshed["last_refresh"]}
     # Write back the same way the Codex CLI does, so the CLI and PlotForge keep sharing one login.
     fd, tmp = tempfile.mkstemp(dir=str(auth_path.parent), prefix=".auth.", suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -1229,7 +1230,16 @@ def _refresh_codex_tokens(auth_path: Path, data: dict[str, Any]) -> dict[str, An
     return data
 
 
+def _read_codex_auth(auth_path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(auth_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 _codex_refresh_lock = threading.Lock()
+CODEX_REFRESH_RACE_WAIT_SECONDS = 5.0
 
 
 def _codex_token_expiring(token: str) -> bool:
@@ -1251,14 +1261,18 @@ def _refresh_codex_tokens_locked(auth_path: Path) -> dict[str, Any]:
         try:
             return _refresh_codex_tokens(auth_path, data)
         except httpx.HTTPError:
-            # The Codex CLI may have used the same rotating refresh token first; take its result if so.
-            latest = json.loads(auth_path.read_text(encoding="utf-8"))
-            latest_tokens = latest.get("tokens") or {}
-            if latest_tokens.get("refresh_token") != tokens.get("refresh_token") and not _codex_token_expiring(
-                str(latest_tokens.get("access_token", ""))
-            ):
-                return latest
-            raise
+            # The Codex CLI may have used the same rotating refresh token first; wait briefly for it to save.
+            deadline = time.time() + CODEX_REFRESH_RACE_WAIT_SECONDS
+            while True:
+                latest = _read_codex_auth(auth_path)
+                latest_tokens = latest.get("tokens") or {}
+                if latest_tokens.get("refresh_token") != tokens.get("refresh_token") and not _codex_token_expiring(
+                    str(latest_tokens.get("access_token", ""))
+                ):
+                    return latest
+                if time.time() >= deadline:
+                    raise
+                time.sleep(0.5)
 
 
 def _load_runtime_from_codex_auth() -> dict[str, Any]:

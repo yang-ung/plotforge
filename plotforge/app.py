@@ -208,7 +208,7 @@ def create_app(
 
     @app.post("/api/workspaces/{workspace_id}/ontology-candidates/{candidate_id}/{action}")
     def decide_workspace_ontology_candidate(workspace_id: str, candidate_id: str, action: str) -> dict:
-        status_by_action = {"approve": "approved", "reject": "rejected"}
+        status_by_action = {"approve": "approved", "reject": "rejected", "reopen": "pending"}
         if action not in status_by_action:
             raise HTTPException(status_code=404, detail="candidate action not found")
         try:
@@ -219,7 +219,7 @@ def create_app(
     @app.put("/api/workspaces/{workspace_id}/ontology-candidates/{candidate_id}")
     def update_workspace_ontology_candidate(workspace_id: str, candidate_id: str, request: dict) -> dict:
         status = str(request.get("status", ""))
-        if status not in {"approved", "rejected"}:
+        if status not in {"approved", "rejected", "pending"}:
             raise HTTPException(status_code=404, detail="candidate action not found")
         try:
             return decide_ontology_candidate(workspace_id, candidate_id, status)

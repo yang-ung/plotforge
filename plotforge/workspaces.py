@@ -961,9 +961,11 @@ def _retire_episode_candidates(workspace_id: str, bundle: WorkspaceBundle, writi
     decisions. Already-approved changes are kept as standalone approved candidates.
     """
     decisions = _CUSTOM_ONTOLOGY_DECISIONS.get(workspace_id, {})
+    positional_prefix = f"candidate_{writing_id}_"
     kept: list[dict[str, Any]] = []
     for candidate in ontology_candidates_for_bundle(workspace_id, bundle, include_decided=True):
-        if candidate.get("writing_id") != writing_id or candidate["id"] not in decisions:
+        # Stored candidates (archived approvals, AI suggestions) have stable ids; leave their decisions alone.
+        if not candidate["id"].startswith(positional_prefix) or candidate["id"] not in decisions:
             continue
         if decisions.pop(candidate["id"]) == "approved":
             kept.append(
@@ -1109,9 +1111,10 @@ def decide_ontology_candidate(workspace_id: str, candidate_id: str, status: str)
     registry = build_workspace_registry()
     if workspace_id not in registry:
         raise KeyError(workspace_id)
-    if status not in {"approved", "rejected"}:
+    if status not in {"approved", "rejected", "pending"}:
         raise ValueError(status)
-    candidates = ontology_candidates_for_bundle(workspace_id, registry[workspace_id])
+    # "pending" reopens a decided candidate, so look among decided ones too.
+    candidates = ontology_candidates_for_bundle(workspace_id, registry[workspace_id], include_decided=status == "pending")
     if not any(candidate["id"] == candidate_id for candidate in candidates):
         raise KeyError(candidate_id)
     _CUSTOM_ONTOLOGY_DECISIONS.setdefault(workspace_id, {})[candidate_id] = status
@@ -1343,7 +1346,7 @@ def _load_custom_workspaces() -> None:
             _CUSTOM_ONTOLOGY_DECISIONS[str(workspace_id)] = {
                 str(candidate_id): str(status)
                 for candidate_id, status in decisions.items()
-                if str(status) in {"approved", "rejected"}
+                if str(status) in {"approved", "rejected", "pending"}
             }
     for workspace_id, candidates in payload.get("ontology_candidates", {}).items():
         if isinstance(candidates, list):

@@ -17,7 +17,8 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html, body { max-width: 100%; overflow-x: hidden; }
+/* clip, not hidden: hidden turns body into a scroll container and breaks position: sticky. */
+html, body { max-width: 100%; overflow-x: clip; }
 body {
   margin: 0;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -1120,3 +1121,31 @@ button.secondary-button:disabled { cursor: not-allowed; opacity: 0.45; }
 @media (max-width: 760px) {
   .explorer-new-writing { flex: 0 0 auto; width: auto; min-height: 44px; margin-top: 0; border-radius: 14px; white-space: nowrap; }
 }
+
+/* UI polish: no status bar, workspace name in the top bar, single-row mobile nav */
+.plotforge-ide-shell { height: 100vh; grid-template-rows: 64px minmax(0, 1fr); }
+.ide-topbar h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ide-topbar > div { min-width: 0; }
+.topbar-switch { margin-left: auto; flex: 0 0 auto; min-height: 34px; padding: 6px 12px; font-size: 13px; border-radius: 999px; background: transparent; color: var(--accent-2); border: 1px solid var(--border); }
+.topbar-switch:hover { background: rgba(34,211,238,0.08); }
+.approved-update-actions { display: flex; justify-content: flex-end; }
+.approved-update-actions button { min-height: 30px; padding: 4px 10px; font-size: 12px; background: transparent; color: var(--muted); border: 1px solid var(--border); }
+.approved-update-actions button:hover { color: #fca5a5; border-color: rgba(248,113,113,0.5); }
+.assistant-scene-toggle { margin-top: 8px; }
+.assistant-scene-toggle summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+@media (max-width: 1180px) {
+  .plotforge-ide-shell { height: auto; grid-template-rows: 64px auto minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .plotforge-ide-shell { padding-bottom: env(safe-area-inset-bottom); }
+  .ide-topbar .eyebrow { display: block; font-size: 11px; }
+  .ide-topbar h1 { font-size: 16px; }
+  .writing-save-line { bottom: env(safe-area-inset-bottom); }
+  .plotforge-ide-shell .main-tab-nav { scrollbar-width: none; }
+  .plotforge-ide-shell .main-tab-nav::-webkit-scrollbar { display: none; }
+  .plotforge-ide-shell .main-tab { min-height: 36px; padding: 6px 14px; font-size: 14px; }
+  .explorer-writing-item { flex-basis: auto; max-width: 70%; }
+  /* Keep jump targets clear of the sticky top bar + episode/tab rows. */
+  .plotforge-ide-shell .panel, .ide-assistant-rail .assistant-card { scroll-margin-top: 200px; }
+}
+.setting-overview-flow .ghost-card { padding: 12px 14px; border-radius: 12px; }

@@ -85,6 +85,7 @@ async function loadWorkspace(workspaceId = activeWorkspaceId) {
   const payload = await fetchJson(`/api/workspaces/${encodeURIComponent(workspaceId)}`);
   activeWorkspaceId = workspaceId;
   workspacePayload = payload;
+  renderTopbarWorkspace(payload.project);
   if (!payload.writings?.some(writing => writing.id === selectedWritingId)) {
     selectedWritingId = payload.writings?.[0]?.id || null;
   }
@@ -142,7 +143,9 @@ function initializeMainTabs() {
   document.querySelectorAll('[data-tab-target]').forEach(button => {
     button.addEventListener('click', () => {
       activateMainTab(button.dataset.tabTarget);
-      document.querySelector('.main-tab-nav')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // Show the new tab from its top (desktop scrolls inside .layout, mobile scrolls the page).
+      document.querySelector('.ide-editor-stage .layout')?.scrollTo({ top: 0 });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   });
   activateMainTab(window.activePlotForgeTab || 'writing');
@@ -196,7 +199,7 @@ function formatWritingFileName(writing) {
   const episode = writing.episode ?? writing.chapter ?? '-';
   const rawTitle = (writing.title || '').replace(/^\d+화 · /, '').trim();
   const title = rawTitle ? ` ${rawTitle}` : '';
-  return `${episode}화${title}.md`;
+  return `${episode}화${title}`;
 }
 
 function renderExplorerWritingList(writings) {
@@ -227,6 +230,7 @@ async function selectWriting(writingId) {
   activateMainTab('writing');
   renderExplorerWritingList(writings);
   renderWritings(writings);
+  renderSceneCards(workspacePayload?.scenes);
   renderNextEpisodeLoop();
   document.getElementById('writings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -333,6 +337,14 @@ function markActiveWorkspace() {
   document.querySelectorAll('.workspace-chip').forEach(button => {
     button.classList.toggle('active', button.dataset.workspaceId === activeWorkspaceId);
   });
+}
+
+function renderTopbarWorkspace(project) {
+  const node = document.getElementById('topbar-workspace-name');
+  if (!node || !project) return;
+  node.textContent = project.name;
+  node.title = project.premise || project.name;
+  document.title = `${project.name} · PlotForge`;
 }
 
 function renderProject(project) {
@@ -442,6 +454,9 @@ function renderSettingMap(payload) {
       </section>
     </div>
   `;
+  root.querySelectorAll('[data-reopen-candidate-id]').forEach(button => {
+    button.addEventListener('click', () => reopenOntologyCandidate(button.dataset.reopenCandidateId));
+  });
   root.querySelectorAll('[data-setting-focus-id]').forEach(button => {
     button.addEventListener('click', () => {
       focusedSettingId = button.getAttribute('data-setting-focus-id');
@@ -461,8 +476,28 @@ function renderApprovedUpdateCard(update) {
         <h4>${escapeHtml(update.target_name || '')}</h4>
         ${update.description ? `<p class="muted">${escapeHtml(update.description)}</p>` : ''}
       </div>
+      <div class="approved-update-actions">
+        <button type="button" data-reopen-candidate-id="${escapeHtml(update.id)}" title="승인을 취소하고 다시 검토 대기로 돌립니다">승인 취소</button>
+      </div>
     </article>
   `;
+}
+
+const EVENT_TYPE_LABELS = {
+  murder: '살인',
+  death: '죽음',
+  lockdown: '봉쇄',
+  battle: '전투',
+  betrayal: '배신',
+  disappearance: '실종',
+  discovery: '발견',
+};
+
+function eventTypeLabel(eventType) {
+  if (!eventType) return '사건';
+  if (EVENT_TYPE_LABELS[eventType]) return `사건 · ${EVENT_TYPE_LABELS[eventType]}`;
+  // AI-made workspaces may already use Korean types; hide unknown English ids.
+  return /[가-힣]/.test(eventType) ? `사건 · ${eventType}` : '사건';
 }
 
 function buildLensCandidates(entities, events, relations) {
@@ -499,7 +534,7 @@ function renderSettingLens(payload, candidates, focusId) {
   const spokes = focusEntity
     ? buildEntityLensSpokes(focusEntity, relations, events, scenes, knowledge)
     : buildEventLensSpokes(focusEvent, entityById, scenes, knowledge);
-  const centerLabel = focusEntity?.type_label || focusEvent?.event_type || focusCandidate.label;
+  const centerLabel = focusEntity?.type_label || (focusEvent ? eventTypeLabel(focusEvent.event_type) : focusCandidate.label);
   const centerSummary = focusEntity?.summary || (focusEvent ? `${focusEvent.chapter}장 · ${focusEvent.location_name || '장소 미정'}` : '');
   return `
     <section class="setting-flow-section setting-focus-lens" aria-label="관계 돋보기">
@@ -767,6 +802,16 @@ function candidateStatusLabel(status) {
   if (status === 'approved') return '승인됨';
   if (status === 'rejected') return '반려됨';
   return '검토 대기';
+}
+
+async function reopenOntologyCandidate(candidateId) {
+  try {
+    await postJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/ontology-candidates/${encodeURIComponent(candidateId)}`, { status: 'pending' }, 'PUT');
+  } catch (error) {
+    alert(`승인을 취소하지 못했어요: ${errorText(error)}`);
+    return;
+  }
+  await loadWorkspace(activeWorkspaceId);
 }
 
 async function decideOntologyCandidate(candidateId, action) {
@@ -1041,18 +1086,31 @@ function renderKnowledge(facts) {
 function renderSceneCards(scenes) {
   const target = document.getElementById('assistant-scenes');
   if (!target) return;
-  target.innerHTML = (scenes || []).map(scene => `
+  const sceneList = scenes || [];
+  const writing = (workspacePayload?.writings || []).find(item => item.id === selectedWritingId);
+  const linked = sceneList.filter(scene => scene.id === writing?.scene_id);
+  const others = sceneList.filter(scene => scene.id !== writing?.scene_id);
+  const linkedMarkup = linked.length
+    ? linked.map(renderSceneCard).join('')
+    : '<p class="muted">이 화에 연결된 장면이 없습니다.</p>';
+  const othersMarkup = others.length
+    ? `<details class="assistant-scene-toggle"><summary>다른 장면 ${others.length}개 보기</summary><div class="stack compact-assistant-stack">${others.map(renderSceneCard).join('')}</div></details>`
+    : '';
+  target.innerHTML = sceneList.length ? linkedMarkup + othersMarkup : '<p class="muted">등록된 장면이 없습니다.</p>';
+}
+
+function renderSceneCard(scene) {
+  return `
     <div class="compact-card assistant-mini-card">
       <span class="badge">${scene.chapter}장</span>
-      <h3>${scene.chapter}장 장면</h3>
-      <p>${escapeHtml(scene.goal)}</p>
+      <h3>${escapeHtml(scene.goal)}</h3>
       <p class="muted">갈등: ${escapeHtml(scene.conflict)}</p>
       <p class="muted">시점: ${escapeHtml(scene.pov_name)}</p>
       <p class="muted">장소: ${escapeHtml(scene.location_name || '미정')}</p>
       <p class="muted">등장: ${scene.participant_names.map(escapeHtml).join(', ')}</p>
       <p class="muted">검증 이슈: ${scene.validation_issues?.length || 0}</p>
     </div>
-  `).join('') || '<p class="muted">등록된 장면이 없습니다.</p>';
+  `;
 }
 
 function sceneDisplayName(sceneId) {
@@ -1713,16 +1771,20 @@ function renderCodexStatus(status) {
   const node = document.getElementById('codex-status');
   if (status.connected) {
     node.className = 'status-pill ok';
-    node.textContent = `연결됨 · ${status.default_model ?? '모델 확인 필요'}`;
+    node.textContent = 'AI 연결됨';
+    node.title = status.default_model ? `기본 모델: ${status.default_model}` : '';
   } else {
     node.className = 'status-pill error';
-    node.textContent = `연결 안 됨 · ${status.error ?? '오류 원인 미상'}`;
+    node.textContent = 'AI 연결 안 됨';
+    node.title = status.error ?? '';
   }
 }
 
 function populateModelOptions(status) {
   const models = status.available_models?.length ? status.available_models : [status.default_model || 'gpt-5.5'];
-  const markup = models.map(model => `<option value="${model}">${model}</option>`).join('');
+  const markup = models
+    .map(model => `<option value="${escapeHtml(model)}">${escapeHtml(model)}${model === status.default_model ? ' (기본)' : ''}</option>`)
+    .join('');
   const generateSelect = document.getElementById('model');
   const workflowSelect = document.getElementById('workflow-model');
   const marketWorkflowSelect = document.getElementById('market-workflow-model');
@@ -1779,10 +1841,16 @@ function initializeSceneDefaults(payload) {
   workflowSceneSelect.innerHTML = scenes
     .map(scene => `<option value="${scene.id}">${scene.chapter}장 · ${escapeHtml(scene.goal)}</option>`)
     .join('');
+  const characters = (payload.entities || []).filter(entity => entity.entity_type === 'character');
+  document.getElementById('pov_character_id').innerHTML = characters
+    .map(entity => `<option value="${escapeHtml(entity.id)}">${escapeHtml(entity.name)}</option>`)
+    .join('');
   if (!scenes.length) return;
   const latestScene = [...scenes].sort((a, b) => b.chapter - a.chapter)[0];
   document.getElementById('chapter').value = latestScene.chapter;
-  document.getElementById('pov_character_id').value = latestScene.pov_character_id;
+  if (characters.some(entity => entity.id === latestScene.pov_character_id)) {
+    document.getElementById('pov_character_id').value = latestScene.pov_character_id;
+  }
   workflowSceneSelect.value = latestScene.id;
 
   const writings = payload.writings || [];
@@ -2279,6 +2347,10 @@ async function boot() {
     if (!dirtyWritingId) return;
     event.preventDefault();
     event.returnValue = '';
+  });
+  document.querySelector('[data-switch-workspace]')?.addEventListener('click', () => {
+    activateMainTab('workspace');
+    document.getElementById('workspace-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   document.getElementById('mode').addEventListener('change', toggleSceneFields);
   document.getElementById('generator-form').addEventListener('submit', handleGenerate);

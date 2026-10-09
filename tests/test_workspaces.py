@@ -1177,3 +1177,28 @@ def test_rewriting_an_episode_does_not_pass_old_approvals_to_new_changes(tmp_pat
     assert approved_name in approved_names
     assert "검토 안 한 새 사건" not in approved_names
     assert any(item["target_name"] == "검토 안 한 새 사건" for item in detail["ontology_candidates"])
+
+
+def test_successive_rewrites_keep_each_approved_version_of_a_target(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    descriptions = iter(["첫 승인 설명", "두 번째 승인 설명", "세 번째"])
+
+    class Writer:
+        def generate_current_writing(self, request, *, context):
+            return {
+                "title": "2화 · 북문 아래의 추궁",
+                "body": "새 원고",
+                "ontology_changes": [{"change_type": "추가", "target_type": "사건", "target_name": "밀사 추적", "description": next(descriptions)}],
+            }
+
+    client = TestClient(create_app(codex_service=Writer()))
+    rewrite = {"writing_id": "episode_royal_02", "episode_goal": "추적"}
+    candidate_id = "candidate_episode_royal_02_1"
+    for _ in range(2):
+        assert client.post("/api/workspaces/royal-mystery/writings/current-episode", json=rewrite).status_code == 200
+        assert client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{candidate_id}/approve").status_code == 200
+    assert client.post("/api/workspaces/royal-mystery/writings/current-episode", json=rewrite).status_code == 200
+
+    approved = [item["description"] for item in client.get("/api/workspaces/royal-mystery").json()["approved_updates"] if item["target_name"] == "밀사 추적"]
+    assert "첫 승인 설명" in approved
+    assert "두 번째 승인 설명" in approved

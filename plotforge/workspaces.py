@@ -871,7 +871,7 @@ def generate_next_episode(workspace_id: str, request: NextEpisodeRequest, *, cod
         ]
     if not draft_body:
         draft_body = _current_writing_body(workspace, current, request, context)
-    _retire_episode_candidates(workspace_id, bundle, writing_id)
+    _retire_episode_candidates(workspace_id, bundle, writing_id, revision=int(current.get("revision") or 1))
     applied = update_writing(
         workspace_id,
         writing_id,
@@ -893,7 +893,7 @@ def generate_next_episode(workspace_id: str, request: NextEpisodeRequest, *, cod
     }
 
 
-def _retire_episode_candidates(workspace_id: str, bundle: WorkspaceBundle, writing_id: str) -> None:
+def _retire_episode_candidates(workspace_id: str, bundle: WorkspaceBundle, writing_id: str, *, revision: int) -> None:
     """Before an episode's change list is replaced, drop decisions keyed by list position.
 
     Episode candidate ids are positional, so a new list would otherwise inherit old
@@ -908,7 +908,8 @@ def _retire_episode_candidates(workspace_id: str, bundle: WorkspaceBundle, writi
             kept.append(
                 {
                     **candidate,
-                    "id": _unique_candidate_id(workspace_id, f"approved_{writing_id}", str(candidate.get("target_name") or "")),
+                    # The revision keeps approvals from successive rewrites of the same target apart.
+                    "id": _unique_candidate_id(workspace_id, f"approved_{writing_id}_r{revision}", str(candidate.get("target_name") or "")),
                     "status": "approved",
                     "source": "approved_episode_change",
                 }

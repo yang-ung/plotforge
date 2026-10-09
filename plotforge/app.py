@@ -82,9 +82,14 @@ def create_app(
             "scene_validation_issues": workspace.all_scene_issues(),
         }
 
-    def current_workspace() -> StoryWorkspace:
+    def current_workspace(workspace_id: str | None = None) -> StoryWorkspace:
         if use_registry:
-            return build_workspace_registry()["royal-mystery"].workspace
+            registry = build_workspace_registry()
+            if workspace_id is None:
+                return registry["royal-mystery"].workspace
+            if workspace_id not in registry:
+                raise HTTPException(status_code=404, detail="workspace not found")
+            return registry[workspace_id].workspace
         return load_workspace()
 
     @app.exception_handler(Exception)
@@ -240,7 +245,7 @@ def create_app(
 
     @app.post("/api/ai/generate")
     def codex_generate(request: CodexGenerateRequest) -> dict:
-        workspace = current_workspace()
+        workspace = current_workspace(request.workspace_id)
         result = _ai_call(service.generate, request, workspace=workspace)
         return result.model_dump()
 
@@ -263,7 +268,7 @@ def create_app(
 
     @app.post("/api/ai/workflows/scene")
     def scene_workflow(request: SceneWorkflowRequest) -> dict:
-        workspace = current_workspace()
+        workspace = current_workspace(request.workspace_id)
         if request.scene_id not in workspace.scenes:
             raise HTTPException(status_code=404, detail="scene not found")
         result = _ai_call(service.generate_scene_workflow, request, workspace=workspace)

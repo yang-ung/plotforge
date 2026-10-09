@@ -165,7 +165,7 @@ def build_workspace_registry() -> dict[str, WorkspaceBundle]:
                     "id": "episode_royal_01",
                     "episode": 1,
                     "title": "1화 · 독이 든 축배",
-                    "scene_id": "scene_interrogation",
+                    "scene_id": "scene_trial",
                     "chapter": 4,
                     "body": "아린은 왕궁의 연회장에서 왕이 독살되었다는 익명 편지를 받았다. 북부파 소속인 아린은 침묵했고, 시온은 아린에게 왕궁 밖으로 나가지 말라고 경고했다.",
                     "ontology_changes": [
@@ -258,6 +258,7 @@ def workspace_payload(workspace_id: str) -> dict[str, Any]:
         "writings": writings,
         "story_hooks": story_hooks_for_bundle(workspace_id, bundle, writings=writings),
         "ontology_candidates": candidates,
+        "approved_updates": approved_candidates,
         "graph": _graph_payload(workspace, approved_candidates),
     }
 
@@ -584,7 +585,16 @@ def check_writing_consistency(workspace_id: str, writing_id: str) -> dict[str, A
     scene = workspace.scenes.get(scene_id)
     checks: list[dict[str, Any]] = []
 
-    if scene is None:
+    if not scene_id:
+        checks.append(
+            {
+                "type": "scene_link",
+                "status": "ok",
+                "label": "장면 미연결",
+                "detail": "이 화는 아직 설정의 장면과 연결되지 않았습니다.",
+            }
+        )
+    elif scene is None:
         checks.append(
             {
                 "type": "scene_link",
@@ -710,6 +720,11 @@ def _agent_context_for_workspace(workspace: StoryWorkspace, bundle: WorkspaceBun
                 "ontology_changes": writing.get("ontology_changes") or [],
             }
             for writing in bundle.writings
+        ],
+        "approved_updates": [
+            {key: candidate.get(key) for key in ("change_type", "target_type", "target_name", "description")}
+            for candidate in ontology_candidates_for_bundle(bundle.id, bundle, include_decided=True)
+            if candidate.get("status") == "approved"
         ],
         "manuscript": manuscript or {},
     }
@@ -1277,7 +1292,11 @@ def _apply_writing_overrides(registry: dict[str, WorkspaceBundle]) -> None:
                 by_id[addition_id] = dict(addition)
         for writing_id, override in _CUSTOM_WRITING_OVERRIDES.get(workspace_id, {}).items():
             if writing_id in by_id:
-                by_id[writing_id] = {**by_id[writing_id], **override}
+                merged = {**by_id[writing_id], **override}
+                # Saved copies may carry a stale scene link from older demo data.
+                if merged.get("scene_id") not in bundle.workspace.scenes and by_id[writing_id].get("scene_id") in bundle.workspace.scenes:
+                    merged["scene_id"] = by_id[writing_id]["scene_id"]
+                by_id[writing_id] = merged
         bundle.writings[:] = list(by_id.values())
 
 

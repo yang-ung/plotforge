@@ -141,6 +141,7 @@ class WorkspaceChatResult(BaseModel):
     raw_text: str
 
 class CodexGenerateRequest(BaseModel):
+    workspace_id: str | None = None
     mode: str
     prompt: str = Field(min_length=1)
     model: str | None = None
@@ -160,6 +161,7 @@ class CodexGenerateRequest(BaseModel):
 
 
 class SceneWorkflowRequest(BaseModel):
+    workspace_id: str | None = None
     scene_id: str = Field(min_length=1)
     prompt: str = Field(min_length=1)
     model: str | None = None
@@ -761,6 +763,8 @@ class PlotForgeCodexService:
             [
                 "전체 온톨로지 컨텍스트:",
                 json.dumps(context.get("ontology") or {}, ensure_ascii=False),
+                "작가가 승인한 설정 업데이트(확정 사실로 취급):",
+                json.dumps(context.get("approved_updates") or [], ensure_ascii=False),
                 "작품/원고 요약 컨텍스트:",
                 json.dumps(context.get("writings") or [], ensure_ascii=False),
                 "최근 대화:",
@@ -780,6 +784,8 @@ class PlotForgeCodexService:
             [
                 "전체 온톨로지 컨텍스트:",
                 json.dumps(context.get("ontology") or {}, ensure_ascii=False),
+                "작가가 승인한 설정 업데이트(확정 사실로 취급):",
+                json.dumps(context.get("approved_updates") or [], ensure_ascii=False),
                 "이전/전체 화 요약 컨텍스트:",
                 json.dumps(context.get("writings") or [], ensure_ascii=False),
                 "분석 대상 회차:",
@@ -810,6 +816,8 @@ class PlotForgeCodexService:
             [
                 "전체 온톨로지 컨텍스트:",
                 json.dumps(context.get("ontology") or {}, ensure_ascii=False),
+                "작가가 승인한 설정 업데이트(확정 사실로 취급):",
+                json.dumps(context.get("approved_updates") or [], ensure_ascii=False),
                 "전체/이전 화 요약 컨텍스트:",
                 json.dumps(context.get("writings") or [], ensure_ascii=False),
                 "수정할 화 원고:",
@@ -836,6 +844,8 @@ class PlotForgeCodexService:
             [
                 "전체 온톨로지 컨텍스트:",
                 json.dumps(context.get("ontology") or {}, ensure_ascii=False),
+                "작가가 승인한 설정 업데이트(확정 사실로 취급):",
+                json.dumps(context.get("approved_updates") or [], ensure_ascii=False),
                 "전체/이전 화 요약 컨텍스트:",
                 json.dumps(context.get("writings") or [], ensure_ascii=False),
                 "현재 선택된 화 원고:",

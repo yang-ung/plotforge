@@ -63,6 +63,7 @@ function errorText(error) {
 }
 
 const SUMMARY_LABELS = {
+  approved_update_count: '승인된 설정',
   entity_count: '설정 수',
   relation_count: '연결 수',
   knowledge_count: '지식 수',
@@ -90,7 +91,7 @@ async function loadWorkspace(workspaceId = activeWorkspaceId) {
   syncGraphToWriting(payload.writings?.find(writing => writing.id === selectedWritingId));
 
   renderProject(payload.project);
-  renderSummary(payload.summary);
+  renderSummary({ ...payload.summary, approved_update_count: payload.approved_updates?.length || 0 });
   renderSettingMap(payload);
   renderOntologyCandidates(payload.ontology_candidates || []);
   renderSceneCards(payload.scenes);
@@ -344,8 +345,21 @@ function renderSettingMap(payload) {
   if (!focusedSettingId || !focusCandidates.some(item => item.id === focusedSettingId)) {
     focusedSettingId = focusCandidates[0]?.id || null;
   }
+  const approvedUpdates = payload?.approved_updates || [];
   root.innerHTML = `
     <div class="setting-overview-flow">
+      <section class="setting-flow-section" aria-label="승인된 설정">
+        <div class="setting-map-heading">
+          <div>
+            <h3>승인된 설정</h3>
+            <p class="muted">후보에서 승인한 설정입니다. AI가 집필·수정할 때 확정 사실로 참고합니다.</p>
+          </div>
+          <span>${approvedUpdates.length}개</span>
+        </div>
+        <div class="setting-knowledge-list">
+          ${approvedUpdates.length ? approvedUpdates.map(renderApprovedUpdateCard).join('') : '<div class="ghost-card">아직 승인한 설정이 없습니다. 아래 설정 업데이트 후보에서 승인하면 여기에 쌓입니다.</div>'}
+        </div>
+      </section>
       <section class="setting-flow-section" aria-label="관계와 소속">
         <div class="setting-map-heading">
           <div>
@@ -406,6 +420,21 @@ function renderSettingMap(payload) {
       renderSettingMap(workspacePayload);
     });
   });
+}
+
+function renderApprovedUpdateCard(update) {
+  return `
+    <article class="setting-knowledge-card setting-list-row">
+      <div class="setting-card-topline">
+        <span class="badge">${escapeHtml(update.target_type || '설정')}</span>
+        <span class="muted">${escapeHtml(update.change_type || '추가')}${update.episode ? ` · ${escapeHtml(update.episode)}화` : ''}</span>
+      </div>
+      <div class="setting-row-main">
+        <h4>${escapeHtml(update.target_name || '')}</h4>
+        ${update.description ? `<p class="muted">${escapeHtml(update.description)}</p>` : ''}
+      </div>
+    </article>
+  `;
 }
 
 function buildLensCandidates(entities, events, relations) {
@@ -1384,7 +1413,7 @@ function renderNextEpisodeLoop(result = null, options = {}) {
     </div>
     <div class="next-context-card card">
       <h3>현재 설정 상태</h3>
-      <p>설정 ${workspacePayload?.summary?.entity_count || 0}개 · 관계 ${workspacePayload?.summary?.relation_count || 0}개 · 지식 ${workspacePayload?.summary?.knowledge_count || 0}개</p>
+      <p>설정 ${workspacePayload?.summary?.entity_count || 0}개 · 관계 ${workspacePayload?.summary?.relation_count || 0}개 · 지식 ${workspacePayload?.summary?.knowledge_count || 0}개 · 승인된 설정 ${workspacePayload?.approved_updates?.length || 0}개</p>
     </div>
     ${result ? renderNextEpisodeResult(result, options) : ''}
   `;
@@ -2074,6 +2103,7 @@ async function handleGenerate(event) {
   const resultNode = document.getElementById('generator-result');
   const mode = document.getElementById('mode').value;
   const payload = {
+    workspace_id: activeWorkspaceId,
     mode,
     prompt: document.getElementById('prompt').value,
     model: document.getElementById('model').value || undefined,
@@ -2102,6 +2132,7 @@ async function handleSceneWorkflow(event) {
   const button = document.getElementById('workflow-button');
   const resultNode = document.getElementById('workflow-result');
   const payload = {
+    workspace_id: activeWorkspaceId,
     scene_id: document.getElementById('workflow-scene-id').value,
     model: document.getElementById('workflow-model').value || undefined,
     prompt: document.getElementById('workflow-prompt').value,

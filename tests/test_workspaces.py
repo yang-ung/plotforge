@@ -361,7 +361,8 @@ def test_writing_consistency_check_reports_scene_timeline_and_pending_ontology()
     assert payload["metrics"]["referenced_entities"] >= 2
     assert payload["metrics"]["pending_candidates"] >= 2
     assert {item["type"] for item in payload["checks"]} >= {"scene_link", "pending_ontology", "ontology_impact"}
-    assert any(item["status"] == "warn" and item["type"] == "scene_link" for item in payload["checks"])
+    assert any(item["status"] == "ok" and item["type"] == "scene_link" for item in payload["checks"])
+    assert payload["writing"]["scene_id"] == "scene_trial"
     assert any("설정 변화 감지" in action for action in payload["next_actions"])
     assert all("graph_diff" not in candidate for candidate in payload["pending_candidates"])
 
@@ -1057,3 +1058,42 @@ def test_main_dashboard_uses_tabs_to_hide_inactive_sections() -> None:
     assert "display: none" in styles
     assert "toggleWorkspaceCreate" in script
     assert "선택한 탭만 표시" in combined
+
+
+def test_approved_candidates_are_listed_and_sent_to_ai_as_confirmed_settings(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    reviser = FakeReviser()
+    client = TestClient(create_app(codex_service=reviser))
+    detail = client.get("/api/workspaces/royal-mystery").json()
+    assert detail["approved_updates"] == []
+    candidate = detail["ontology_candidates"][0]
+
+    assert client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{candidate['id']}/approve").status_code == 200
+
+    approved = client.get("/api/workspaces/royal-mystery").json()["approved_updates"]
+    assert [item["id"] for item in approved] == [candidate["id"]]
+    client.post("/api/workspaces/royal-mystery/writings/episode_royal_02/ai-edit", json={"instruction": "긴장감"})
+    assert reviser.context["approved_updates"][0]["target_name"] == candidate["target_name"]
+
+
+def test_ai_scene_generation_uses_the_selected_workspace() -> None:
+    class RecordingAgent:
+        def generate(self, request, *, workspace):
+            from plotforge.codex import CodexGenerationResult, GeneratedScene
+
+            return CodexGenerationResult(
+                mode="scene",
+                model="fake",
+                raw_text=workspace.project.name,
+                scene=GeneratedScene(title="t", summary="s", draft="d", continuity_notes=[], suggested_revealed_facts=[]),
+            )
+
+    client = TestClient(create_app(codex_service=RecordingAgent()))
+    response = client.post(
+        "/api/ai/generate",
+        json={"workspace_id": "star-archive", "mode": "scene", "prompt": "장면", "chapter": 2, "pov_character_id": "char_rin"},
+    )
+    assert response.status_code == 200
+    assert response.json()["raw_text"] == client.get("/api/workspaces/star-archive").json()["project"]["name"]
+    missing = client.post("/api/ai/generate", json={"workspace_id": "missing", "mode": "scene", "prompt": "p", "chapter": 1, "pov_character_id": "x"})
+    assert missing.status_code == 404

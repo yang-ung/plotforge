@@ -153,3 +153,24 @@ def test_a_save_is_not_lost_when_another_request_reloads(tmp_path, monkeypatch) 
     # Another request's registry build must not pull older file contents over newer memory.
     user_file.write_text(user_file.read_text(encoding="utf-8").replace("첫 저장", "디스크의 옛 내용"), encoding="utf-8")
     assert _body(client) == "첫 저장"
+
+
+def test_failed_data_adoption_rolls_back_the_first_signup(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+    legacy = TestClient(create_app(require_login=False))
+    assert legacy.put(WRITING_URL, json={"title": "1화 · 독이 든 축배", "body": "로그인 전 원고"}).status_code == 200
+
+    import plotforge.auth as auth
+
+    def broken_copy(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(auth.shutil, "copy2", broken_copy)
+    failing = TestClient(create_app(require_login=True), raise_server_exceptions=False)
+    assert failing.post("/api/auth/signup", json={"email": "owner@example.com", "password": "password123"}).status_code == 500
+    owner = _client()
+    monkeypatch.undo()
+    _setup(tmp_path, monkeypatch)
+
+    _signup(owner, "owner@example.com")
+    assert _body(owner) == "로그인 전 원고"

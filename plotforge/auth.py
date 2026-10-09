@@ -157,8 +157,10 @@ def signup(request: SignupRequest) -> User:
             "INSERT INTO users (id, email, display_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
             (user.id, user.email, user.display_name, password_hash, _now().isoformat()),
         )
-    if is_first_user:
-        _adopt_single_user_data(user.id)
+        if is_first_user:
+            # Copied before the account is committed: if the copy fails, the sign-up is rolled
+            # back and can simply be retried, so the earlier manuscripts are never stranded.
+            _adopt_single_user_data(user.id)
     return user
 
 

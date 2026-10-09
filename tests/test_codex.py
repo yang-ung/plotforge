@@ -702,3 +702,21 @@ def test_codex_cli_refresh_waits_for_cli_to_save_its_refresh(tmp_path, monkeypat
     data = codex_module._refresh_codex_tokens_locked(auth_path)
 
     assert data["tokens"]["access_token"] == cli_token
+
+
+def test_codex_cli_model_list_follows_the_cli_cache(tmp_path, monkeypatch) -> None:
+    import time
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("PLOTFORGE_OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("PLOTFORGE_HERMES_AUTH_PATH", "/nonexistent/auth.json")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "auth.json").write_text(json.dumps({"tokens": {"access_token": _fake_jwt(time.time() + 3600)}}), encoding="utf-8")
+    cache = tmp_path / "models_cache.json"
+    cache.write_text(json.dumps({"models": [{"slug": "gpt-a", "visibility": "list"}]}), encoding="utf-8")
+    service = PlotForgeCodexService(hermes_auth_available=False)
+    assert service.status().available_models == ["gpt-a"]
+
+    cache.write_text(json.dumps({"models": [{"slug": "gpt-b", "visibility": "list"}]}), encoding="utf-8")
+
+    assert service.status().available_models == ["gpt-b"]

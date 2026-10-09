@@ -540,7 +540,13 @@ class PlotForgeCodexService:
     def _get_runtime(self) -> dict[str, Any]:
         # The Codex CLI login is re-read on every call so a refreshed token is picked up.
         if self._runtime is None or self._runtime.get("source") == "codex-cli":
+            previous = self._runtime
             self._runtime = resolve_hermes_codex_runtime_credentials(self._hermes_auth_available)
+            if self._runtime.get("source") == "codex-cli":
+                # Re-read the CLI's model list each time too; the account or its cache may have changed.
+                self._models = None
+            elif previous is not None and previous.get("source") != self._runtime.get("source"):
+                self._models = None
         return self._runtime
 
     def _get_models(self, access_token: str) -> list[str]:

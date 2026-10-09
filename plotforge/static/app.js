@@ -1060,6 +1060,10 @@ function renderWritings(writings) {
   const sorted = [...writings].sort((a, b) => (a.episode || a.chapter || 0) - (b.episode || b.chapter || 0));
   const selected = sorted.find(writing => writing.id === selectedWritingId) || sorted[0];
   selectedWritingId = selected.id;
+  pendingAiEdits.forEach((pending, writingId) => {
+    const writing = sorted.find(item => item.id === writingId);
+    if (!writing || Number(writing.revision) !== Number(pending.data.base_revision)) pendingAiEdits.delete(writingId);
+  });
   const unsavedDraft = dirtyWritingId === selected.id ? {
     title: document.getElementById(`writing-title-${selected.id}`)?.value,
     body: document.getElementById(`writing-body-${selected.id}`)?.value,
@@ -1159,7 +1163,7 @@ async function handleParagraphEdit(writingId, apply) {
   [previewButton, applyButton].forEach(button => { if (button) button.disabled = true; });
   try {
     const body = apply
-      ? { instruction, apply: true, revised_body: pending.data.revised_body, ontology_update_candidates: pending.data.ontology_update_candidates || [] }
+      ? { instruction, apply: true, base_revision: pending.data.base_revision, revised_body: pending.data.revised_body, ontology_update_candidates: pending.data.ontology_update_candidates || [] }
       : { instruction, apply: false, model: document.getElementById('ontology-agent-model')?.value || undefined };
     const data = await postJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings/${encodeURIComponent(writingId)}/ai-edit`, body);
     if (apply) {
@@ -1307,6 +1311,7 @@ async function saveWritingDraft(writingId, { changeNote = null } = {}) {
     return false;
   }
   const savedBody = bodyNode.value;
+  const savedTitle = titleNode.value;
   const cursor = { start: bodyNode.selectionStart, end: bodyNode.selectionEnd, scroll: bodyNode.scrollTop, focused: document.activeElement === bodyNode };
   if (statusNode) statusNode.textContent = '저장 중...';
   if (button) button.disabled = true;
@@ -1317,7 +1322,7 @@ async function saveWritingDraft(writingId, { changeNote = null } = {}) {
       change_note: changeNote || noteNode?.value?.trim() || '사용자 원고 저장',
     }, 'PUT');
     workspacePayload.writings = (workspacePayload.writings || []).map(writing => writing.id === writingId ? payload.writing : writing);
-    const editedSinceSave = bodyNode.value !== savedBody;
+    const editedSinceSave = bodyNode.value !== savedBody || titleNode.value !== savedTitle;
     if (dirtyWritingId === writingId && !editedSinceSave) dirtyWritingId = null;
     if (selectedWritingId === writingId) {
       renderWritings(workspacePayload.writings);

@@ -68,10 +68,15 @@ class ParagraphEditRequest(BaseModel):
     apply: bool = False
 
 
+class StaleRevisionError(ValueError):
+    """The manuscript changed after the AI preview was made."""
+
+
 class WritingAiEditRequest(BaseModel):
     instruction: str = Field(min_length=1)
     apply: bool = False
     model: str | None = None
+    base_revision: int | None = None
     # When applying a preview the writer already reviewed, the client sends the
     # previewed body back so the saved text is exactly what they saw.
     revised_body: str | None = None
@@ -429,6 +434,9 @@ def edit_writing_with_ai(
     context = _agent_context_for_workspace(workspace, bundle, manuscript=existing)
     title = str(existing.get("title") or "화 원고")
     model = request.model
+    current_revision = int(existing.get("revision") or len(existing.get("versions") or []) + 1)
+    if request.apply and request.base_revision is not None and request.base_revision != current_revision:
+        raise StaleRevisionError("미리보기 이후 원고가 바뀌었어요. 미리보기를 다시 만들어 주세요.")
     if request.apply and request.revised_body is not None:
         revised_body = request.revised_body
         raw_candidates = request.ontology_update_candidates
@@ -459,6 +467,7 @@ def edit_writing_with_ai(
         "workspace_id": workspace_id,
         "writing_id": writing_id,
         "model": model,
+        "base_revision": current_revision,
         "original_body": original_body,
         "revised_body": revised_body,
         "diff": {"before": original_body, "after": revised_body},
@@ -862,6 +871,7 @@ def generate_next_episode(workspace_id: str, request: NextEpisodeRequest, *, cod
         ]
     if not draft_body:
         draft_body = _current_writing_body(workspace, current, request, context)
+    _retire_episode_candidates(workspace_id, bundle, writing_id)
     applied = update_writing(
         workspace_id,
         writing_id,
@@ -881,6 +891,32 @@ def generate_next_episode(workspace_id: str, request: NextEpisodeRequest, *, cod
         "writing": applied["writing"],
         "loop_context": context,
     }
+
+
+def _retire_episode_candidates(workspace_id: str, bundle: WorkspaceBundle, writing_id: str) -> None:
+    """Before an episode's change list is replaced, drop decisions keyed by list position.
+
+    Episode candidate ids are positional, so a new list would otherwise inherit old
+    decisions. Already-approved changes are kept as standalone approved candidates.
+    """
+    decisions = _CUSTOM_ONTOLOGY_DECISIONS.get(workspace_id, {})
+    kept: list[dict[str, Any]] = []
+    for candidate in ontology_candidates_for_bundle(workspace_id, bundle, include_decided=True):
+        if candidate.get("writing_id") != writing_id or candidate["id"] not in decisions:
+            continue
+        if decisions.pop(candidate["id"]) == "approved":
+            kept.append(
+                {
+                    **candidate,
+                    "id": _unique_candidate_id(workspace_id, f"approved_{writing_id}", str(candidate.get("target_name") or "")),
+                    "status": "approved",
+                    "source": "approved_episode_change",
+                }
+            )
+    if kept:
+        _add_custom_ontology_candidates(workspace_id, kept)
+    else:
+        _save_custom_workspaces()
 
 
 def _normalize_change(change: dict[str, Any]) -> dict[str, str]:

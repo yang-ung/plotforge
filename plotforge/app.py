@@ -37,6 +37,7 @@ from plotforge.workspaces import (
     chat_about_ontology,
     check_writing_consistency,
     create_workspace,
+    StaleRevisionError,
     create_writing,
     decide_ontology_candidate,
     edit_writing_with_ai,
@@ -297,6 +298,8 @@ def _ai_call(fn, *args, **kwargs):
         return fn(*args, **kwargs)
     except (HTTPException, KeyError):
         raise
+    except StaleRevisionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=503, detail=_ai_error_message(exc)) from exc
 

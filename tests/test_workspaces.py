@@ -1130,3 +1130,50 @@ def test_scene_generation_prompt_includes_approved_settings(tmp_path, monkeypatc
     )
     assert "작가가 승인한 설정 업데이트" in prompt
     assert candidate["target_name"] in prompt
+
+
+def test_applying_a_stale_ai_preview_is_rejected(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    client = TestClient(create_app(codex_service=FakeReviser()))
+    url = "/api/workspaces/royal-mystery/writings/episode_royal_02"
+    preview = client.post(f"{url}/ai-edit", json={"instruction": "긴장감"}).json()
+    assert preview["base_revision"] == 1
+    client.put(url, json={"title": "2화 · 북문 아래의 추궁", "body": "다른 곳에서 고친 원고"})
+
+    stale = client.post(
+        f"{url}/ai-edit",
+        json={"instruction": "긴장감", "apply": True, "base_revision": preview["base_revision"], "revised_body": preview["revised_body"]},
+    )
+    assert stale.status_code == 409
+    current = next(item for item in client.get("/api/workspaces/royal-mystery").json()["writings"] if item["id"] == "episode_royal_02")
+    assert current["body"] == "다른 곳에서 고친 원고"
+
+
+def test_rewriting_an_episode_does_not_pass_old_approvals_to_new_changes(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+
+    class Writer:
+        def generate_current_writing(self, request, *, context):
+            return {
+                "title": "2화 · 북문 아래의 추궁",
+                "body": "새 원고",
+                "ontology_changes": [
+                    {"change_type": "추가", "target_type": "사건", "target_name": "검토 안 한 새 사건", "description": "새 후보"},
+                ],
+            }
+
+    client = TestClient(create_app(codex_service=Writer()))
+    approved_id = "candidate_episode_royal_02_1"
+    approved_name = next(c for c in client.get("/api/workspaces/royal-mystery").json()["ontology_candidates"] if c["id"] == approved_id)["target_name"]
+    assert client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{approved_id}/approve").status_code == 200
+
+    assert client.post(
+        "/api/workspaces/royal-mystery/writings/current-episode",
+        json={"writing_id": "episode_royal_02", "episode_goal": "추적"},
+    ).status_code == 200
+
+    detail = client.get("/api/workspaces/royal-mystery").json()
+    approved_names = [item["target_name"] for item in detail["approved_updates"]]
+    assert approved_name in approved_names
+    assert "검토 안 한 새 사건" not in approved_names
+    assert any(item["target_name"] == "검토 안 한 새 사건" for item in detail["ontology_candidates"])

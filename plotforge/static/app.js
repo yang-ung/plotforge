@@ -1935,6 +1935,7 @@ function renderWorkspaceDesignResult(payload) {
 }
 
 async function applyWorkspaceBlueprint(blueprint) {
+  if (!(await saveIfDirty())) return;
   const button = document.getElementById('workspace-apply-button');
   const resultNode = document.getElementById('workspace-design-result');
   button.disabled = true;

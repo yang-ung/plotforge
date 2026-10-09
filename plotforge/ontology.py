@@ -105,6 +105,8 @@ class StoryWorkspace(BaseModel):
     knowledge_facts: dict[str, KnowledgeFact] = Field(default_factory=dict)
     events: dict[str, Event] = Field(default_factory=dict)
     scenes: dict[str, Scene] = Field(default_factory=dict)
+    # Writer-approved setting updates, attached only on copies handed to the AI.
+    approved_notes: list[str] = Field(default_factory=list)
 
     @field_validator("entities", "relations", "knowledge_facts", "events", "scenes", mode="before")
     @classmethod

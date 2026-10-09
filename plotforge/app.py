@@ -46,6 +46,7 @@ from plotforge.workspaces import (
     list_workspaces,
     update_story_hook,
     update_writing,
+    workspace_for_ai,
     workspace_payload as registry_workspace_payload,
 )
 
@@ -84,12 +85,10 @@ def create_app(
 
     def current_workspace(workspace_id: str | None = None) -> StoryWorkspace:
         if use_registry:
-            registry = build_workspace_registry()
-            if workspace_id is None:
-                return registry["royal-mystery"].workspace
-            if workspace_id not in registry:
-                raise HTTPException(status_code=404, detail="workspace not found")
-            return registry[workspace_id].workspace
+            try:
+                return workspace_for_ai(workspace_id or "royal-mystery")
+            except KeyError:
+                raise HTTPException(status_code=404, detail="workspace not found") from None
         return load_workspace()
 
     @app.exception_handler(Exception)
@@ -260,7 +259,7 @@ def create_app(
             registry = build_workspace_registry()
             if request.workspace_id not in registry:
                 raise HTTPException(status_code=404, detail="workspace not found")
-            workspace = registry[request.workspace_id].workspace
+            workspace = current_workspace(request.workspace_id)
         else:
             workspace = current_workspace()
         result = _ai_call(service.chat_about_workspace, request, workspace=workspace)
@@ -280,7 +279,7 @@ def create_app(
             registry = build_workspace_registry()
             if request.workspace_id not in registry:
                 raise HTTPException(status_code=404, detail="workspace not found")
-            workspace = registry[request.workspace_id].workspace
+            workspace = current_workspace(request.workspace_id)
             writings = registry_workspace_payload(request.workspace_id).get("writings", [])
             if not any(item.get("id") == request.episode_id for item in writings):
                 raise HTTPException(status_code=404, detail="episode not found")

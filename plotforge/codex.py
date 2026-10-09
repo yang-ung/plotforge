@@ -892,6 +892,7 @@ class PlotForgeCodexService:
             *entity_lines,
             "기존 장면:",
             *scene_lines,
+            *self._approved_notes_block(workspace),
             f"사용자 요청: {request.prompt}",
         ]
         if request.mode == "scene":
@@ -1049,8 +1050,14 @@ class PlotForgeCodexService:
                 *entity_lines,
                 "장면 목록:",
                 *scene_lines,
+                *self._approved_notes_block(workspace),
             ]
         )
+
+    def _approved_notes_block(self, workspace: StoryWorkspace) -> list[str]:
+        if not workspace.approved_notes:
+            return []
+        return ["작가가 승인한 설정 업데이트(확정 사실로 취급):", *[f"- {note}" for note in workspace.approved_notes]]
 
     def _scene_context_block(self, workspace: StoryWorkspace, scene: Scene) -> str:
         pov_facts = [fact.fact for fact in workspace.knowledge_for(scene.pov_character_id, chapter=scene.chapter)]

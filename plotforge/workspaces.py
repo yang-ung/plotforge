@@ -223,6 +223,20 @@ def build_workspace_registry() -> dict[str, WorkspaceBundle]:
     return registry
 
 
+def workspace_for_ai(workspace_id: str) -> StoryWorkspace:
+    """The workspace plus the writer's approved setting updates, for AI prompts."""
+    registry = build_workspace_registry()
+    if workspace_id not in registry:
+        raise KeyError(workspace_id)
+    bundle = registry[workspace_id]
+    notes = [
+        f"[{candidate.get('target_type') or '설정'}] {candidate.get('target_name') or ''}: {candidate.get('description') or ''}".rstrip(": ")
+        for candidate in ontology_candidates_for_bundle(workspace_id, bundle, include_decided=True)
+        if candidate.get("status") == "approved"
+    ]
+    return bundle.workspace.model_copy(update={"approved_notes": notes})
+
+
 def list_workspaces() -> list[dict[str, Any]]:
     return [
         {

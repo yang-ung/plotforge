@@ -1097,3 +1097,36 @@ def test_ai_scene_generation_uses_the_selected_workspace() -> None:
     assert response.json()["raw_text"] == client.get("/api/workspaces/star-archive").json()["project"]["name"]
     missing = client.post("/api/ai/generate", json={"workspace_id": "missing", "mode": "scene", "prompt": "p", "chapter": 1, "pov_character_id": "x"})
     assert missing.status_code == 404
+
+
+def test_scene_generation_prompt_includes_approved_settings(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+
+    class RecordingAgent:
+        workspace = None
+
+        def generate(self, request, *, workspace):
+            from plotforge.codex import CodexGenerationResult, GeneratedScene
+
+            RecordingAgent.workspace = workspace
+            return CodexGenerationResult(
+                mode="scene",
+                model="fake",
+                raw_text="",
+                scene=GeneratedScene(title="t", summary="s", draft="d", continuity_notes=[], suggested_revealed_facts=[]),
+            )
+
+    client = TestClient(create_app(codex_service=RecordingAgent()))
+    candidate = client.get("/api/workspaces/royal-mystery").json()["ontology_candidates"][0]
+    client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{candidate['id']}/approve")
+    client.post("/api/ai/generate", json={"workspace_id": "royal-mystery", "mode": "scene", "prompt": "p", "chapter": 4, "pov_character_id": "char_arin"})
+
+    assert any(candidate["target_name"] in note for note in RecordingAgent.workspace.approved_notes)
+    from plotforge.codex import CodexGenerateRequest, PlotForgeCodexService
+
+    prompt = PlotForgeCodexService()._build_user_prompt(
+        CodexGenerateRequest(mode="scene", prompt="p", chapter=4, pov_character_id="char_arin"),
+        RecordingAgent.workspace,
+    )
+    assert "작가가 승인한 설정 업데이트" in prompt
+    assert candidate["target_name"] in prompt

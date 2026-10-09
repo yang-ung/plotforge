@@ -50,8 +50,22 @@ async function fetchJson(url, options = {}) {
   } catch (error) {
     data = null;
   }
+  if (response.status === 401 && !url.startsWith('/api/auth/')) {
+    // Session expired or logged out elsewhere: go sign in again.
+    window.location.href = '/login';
+  }
   if (!response.ok) throw new Error(apiErrorMessage(response.status, data));
   return data;
+}
+
+async function logout() {
+  if (!(await saveIfDirty())) return;
+  try {
+    await postJson('/api/auth/logout', {});
+  } catch (error) {
+    // Even if the server call fails, leave the page; the login page will sort it out.
+  }
+  window.location.href = '/login';
 }
 
 function postJson(url, body, method = 'POST') {
@@ -2348,6 +2362,7 @@ async function boot() {
     event.preventDefault();
     event.returnValue = '';
   });
+  document.querySelector('[data-logout]')?.addEventListener('click', logout);
   document.querySelector('[data-switch-workspace]')?.addEventListener('click', () => {
     activateMainTab('workspace');
     document.getElementById('workspace-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });

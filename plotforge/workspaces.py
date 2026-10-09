@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterator, MutableMapping
+from contextlib import contextmanager
+from contextvars import ContextVar, Token
+from dataclasses import dataclass, field
 import json
 import threading
 import os
@@ -113,13 +116,93 @@ class WorkspaceBundle:
     writings: list[dict[str, Any]]
 
 
-_CUSTOM_WORKSPACES: dict[str, WorkspaceBundle] = {}
-_CUSTOM_WRITING_OVERRIDES: dict[str, dict[str, dict[str, Any]]] = {}
-_CUSTOM_WRITING_ADDITIONS: dict[str, list[dict[str, Any]]] = {}
-_CUSTOM_ONTOLOGY_DECISIONS: dict[str, dict[str, str]] = {}
-_CUSTOM_ONTOLOGY_CANDIDATES: dict[str, list[dict[str, Any]]] = {}
-_CUSTOM_STORY_HOOK_OVERRIDES: dict[str, dict[str, dict[str, Any]]] = {}
-_LOADED_CUSTOM_PATH: Path | None = None
+# Each signed-in user gets their own store (and file); None is the single-user store
+# used when login is off. The request's user is carried in a context variable.
+_CURRENT_USER_ID: ContextVar[str | None] = ContextVar("plotforge_current_user_id", default=None)
+_UNLOADED = object()
+
+
+@dataclass
+class _UserStore:
+    workspaces: dict[str, WorkspaceBundle] = field(default_factory=dict)
+    writing_overrides: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    writing_additions: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    ontology_decisions: dict[str, dict[str, str]] = field(default_factory=dict)
+    ontology_candidates: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    story_hook_overrides: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    loaded_path: Any = _UNLOADED
+
+
+_STORES: dict[str | None, _UserStore] = {}
+_STORES_LOCK = threading.Lock()
+
+
+def _current_store() -> _UserStore:
+    user_id = _CURRENT_USER_ID.get()
+    with _STORES_LOCK:
+        store = _STORES.get(user_id)
+        if store is None:
+            store = _STORES[user_id] = _UserStore()
+        return store
+
+
+class _StoreDict(MutableMapping):
+    """Module-level view of one field of the current user's store."""
+
+    def __init__(self, field_name: str) -> None:
+        self._field_name = field_name
+
+    def _data(self) -> dict[str, Any]:
+        return getattr(_current_store(), self._field_name)
+
+    def __getitem__(self, key: str) -> Any:
+        return self._data()[key]
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self._data()[key] = value
+
+    def __delitem__(self, key: str) -> None:
+        del self._data()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._data())
+
+    def __len__(self) -> int:
+        return len(self._data())
+
+    def clear(self) -> None:
+        self._data().clear()
+
+
+_CUSTOM_WORKSPACES: MutableMapping[str, WorkspaceBundle] = _StoreDict("workspaces")
+_CUSTOM_WRITING_OVERRIDES: MutableMapping[str, dict[str, dict[str, Any]]] = _StoreDict("writing_overrides")
+_CUSTOM_WRITING_ADDITIONS: MutableMapping[str, list[dict[str, Any]]] = _StoreDict("writing_additions")
+_CUSTOM_ONTOLOGY_DECISIONS: MutableMapping[str, dict[str, str]] = _StoreDict("ontology_decisions")
+_CUSTOM_ONTOLOGY_CANDIDATES: MutableMapping[str, list[dict[str, Any]]] = _StoreDict("ontology_candidates")
+_CUSTOM_STORY_HOOK_OVERRIDES: MutableMapping[str, dict[str, dict[str, Any]]] = _StoreDict("story_hook_overrides")
+
+
+def set_current_user(user_id: str | None) -> Token:
+    return _CURRENT_USER_ID.set(user_id)
+
+
+def reset_current_user(token: Token) -> None:
+    _CURRENT_USER_ID.reset(token)
+
+
+@contextmanager
+def as_user(user_id: str | None) -> Iterator[None]:
+    token = set_current_user(user_id)
+    try:
+        yield
+    finally:
+        reset_current_user(token)
+
+
+def _reset_loaded_stores() -> None:
+    """Forget what was loaded so the next access re-reads each store's file."""
+    with _STORES_LOCK:
+        _STORES.clear()
 
 STORY_HOOK_STATUS_LABELS = {
     "open": "미회수",
@@ -1304,7 +1387,8 @@ def ontology_candidates_for_bundle(workspace_id: str, bundle: WorkspaceBundle, *
     return candidates
 
 
-def _custom_workspace_path() -> Path | None:
+def _legacy_workspace_path() -> Path | None:
+    """The single-user data file (used when login is off)."""
     raw = os.environ.get("PLOTFORGE_CUSTOM_WORKSPACES_PATH", "").strip()
     if raw:
         return Path(raw)
@@ -1314,17 +1398,34 @@ def _custom_workspace_path() -> Path | None:
     return None
 
 
+def data_dir() -> Path | None:
+    legacy = _legacy_workspace_path()
+    return legacy.parent if legacy else None
+
+
+def user_workspace_path(user_id: str) -> Path | None:
+    base = data_dir()
+    return base / "users" / user_id / "custom_workspaces.json" if base else None
+
+
+def _custom_workspace_path() -> Path | None:
+    user_id = _CURRENT_USER_ID.get()
+    if user_id is None:
+        return _legacy_workspace_path()
+    return user_workspace_path(user_id)
+
+
 def _load_custom_workspaces() -> None:
-    global _LOADED_CUSTOM_PATH
+    store = _current_store()
     path = _custom_workspace_path()
-    if path != _LOADED_CUSTOM_PATH:
-        _CUSTOM_WORKSPACES.clear()
-        _CUSTOM_WRITING_OVERRIDES.clear()
-        _CUSTOM_WRITING_ADDITIONS.clear()
-        _CUSTOM_ONTOLOGY_DECISIONS.clear()
-        _CUSTOM_ONTOLOGY_CANDIDATES.clear()
-        _CUSTOM_STORY_HOOK_OVERRIDES.clear()
-        _LOADED_CUSTOM_PATH = path
+    if path != store.loaded_path:
+        store.workspaces.clear()
+        store.writing_overrides.clear()
+        store.writing_additions.clear()
+        store.ontology_decisions.clear()
+        store.ontology_candidates.clear()
+        store.story_hook_overrides.clear()
+        store.loaded_path = path
     if not path or not path.exists():
         return
     try:
@@ -1375,6 +1476,7 @@ def _save_custom_workspaces() -> None:
     if not path:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
+    store = _current_store()
     payload = {
         "workspaces": [
             {
@@ -1382,15 +1484,18 @@ def _save_custom_workspaces() -> None:
                 "workspace": bundle.workspace.model_dump(mode="json"),
                 "writings": bundle.writings,
             }
-            for bundle in _CUSTOM_WORKSPACES.values()
+            for bundle in store.workspaces.values()
         ],
-        "writing_overrides": _CUSTOM_WRITING_OVERRIDES,
-        "writing_additions": _CUSTOM_WRITING_ADDITIONS,
-        "ontology_decisions": _CUSTOM_ONTOLOGY_DECISIONS,
-        "ontology_candidates": _CUSTOM_ONTOLOGY_CANDIDATES,
-        "story_hook_overrides": _CUSTOM_STORY_HOOK_OVERRIDES,
+        "writing_overrides": store.writing_overrides,
+        "writing_additions": store.writing_additions,
+        "ontology_decisions": store.ontology_decisions,
+        "ontology_candidates": store.ontology_candidates,
+        "story_hook_overrides": store.story_hook_overrides,
     }
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Write then rename so a crash mid-write never leaves a half-written file.
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_path.replace(path)
 
 
 def _apply_writing_overrides(registry: dict[str, WorkspaceBundle]) -> None:

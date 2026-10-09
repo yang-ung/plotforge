@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{ project_name }} · {{ page_title }}</title>
-    <link rel="stylesheet" href="/static/styles.css?v=ui-polish-1" />
+    <link rel="stylesheet" href="/static/styles.css?v=accounts-1" />
   </head>
   <body>
     <div class="plotforge-ide-shell">
@@ -14,6 +14,12 @@
           <h1 id="topbar-workspace-name">작품 불러오는 중…</h1>
         </div>
         <button class="topbar-switch" type="button" data-switch-workspace>작품 바꾸기</button>
+        {% if current_user %}
+        <div class="topbar-account">
+          <span class="topbar-user" title="{{ current_user.email }}">{{ current_user.display_name }}</span>
+          <button class="topbar-logout" type="button" data-logout>로그아웃</button>
+        </div>
+        {% endif %}
 
       </header>
 
@@ -359,6 +365,6 @@
 
     </div>
 
-    <script src="/static/app.js?v=ui-polish-1" defer></script>
+    <script src="/static/app.js?v=accounts-1" defer></script>
   </body>
 </html>

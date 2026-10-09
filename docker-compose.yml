@@ -6,6 +6,10 @@ services:
     ports:
       - "127.0.0.1:${PORT:-8781}:8000"
     environment:
+      PLOTFORGE_REQUIRE_LOGIN: "1"
+      # Set this on the server (e.g. in a .env file next to this compose file) so only
+      # people you give the code to can sign up. Leave it empty to allow open sign-up.
+      PLOTFORGE_SIGNUP_CODE: ${PLOTFORGE_SIGNUP_CODE:-}
       HERMES_REPO_PATH: /opt/hermes-agent
       PLOTFORGE_HERMES_AUTH_PATH: /root/.hermes/auth.json
     volumes:

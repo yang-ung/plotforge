@@ -7,10 +7,23 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from plotforge.auth import (
+    SESSION_COOKIE,
+    SESSION_DAYS,
+    AuthError,
+    LoginRequest,
+    SignupRequest,
+    authenticate,
+    create_session,
+    end_session,
+    login_required,
+    signup,
+    user_for_session,
+)
 from plotforge.codex import (
     CodexGenerateRequest,
     CodexService,
@@ -47,6 +60,8 @@ from plotforge.workspaces import (
     list_workspaces,
     update_story_hook,
     update_writing,
+    reset_current_user,
+    set_current_user,
     workspace_for_ai,
     workspace_payload as registry_workspace_payload,
 )
@@ -59,10 +74,13 @@ def create_app(
     *,
     workspace_json_path: str | Path | None = None,
     codex_service: CodexService | None = None,
+    require_login: bool | None = None,
 ) -> FastAPI:
     app = FastAPI(title="PlotForge", version="0.1.0")
     templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
+    login_on = login_required() if require_login is None else require_login
+    app.add_middleware(SessionMiddleware, require_login=login_on)
 
     configured_path = Path(workspace_json_path) if workspace_json_path else _configured_workspace_path()
     service = codex_service or PlotForgeCodexService()
@@ -99,6 +117,7 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
         workspace = current_workspace()
+        user = request.scope.get("plotforge_user")
         return templates.TemplateResponse(
             request,
             "index.html",
@@ -106,8 +125,59 @@ def create_app(
                 "project_name": "PlotForge",
                 "page_title": "장편 집필·설정 관리 작업실",
                 "workspace_name": workspace.project.name,
+                "current_user": user.public() if user else None,
             },
         )
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_page(request: Request):
+        if not login_on or request.scope.get("plotforge_user"):
+            return RedirectResponse("/", status_code=303)
+        return templates.TemplateResponse(
+            request,
+            "login.html",
+            {"invite_code_required": bool(os.environ.get("PLOTFORGE_SIGNUP_CODE", "").strip())},
+        )
+
+    def _session_response(request: Request, user) -> JSONResponse:
+        response = JSONResponse({"user": user.public()})
+        response.set_cookie(
+            SESSION_COOKIE,
+            create_session(user),
+            max_age=SESSION_DAYS * 24 * 60 * 60,
+            httponly=True,
+            samesite="lax",
+            secure=_is_https(request),
+        )
+        return response
+
+    @app.post("/api/auth/signup")
+    def signup_route(request: Request, payload: SignupRequest) -> JSONResponse:
+        try:
+            user = signup(payload)
+        except AuthError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        return _session_response(request, user)
+
+    @app.post("/api/auth/login")
+    def login_route(request: Request, payload: LoginRequest) -> JSONResponse:
+        try:
+            user = authenticate(payload)
+        except AuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from None
+        return _session_response(request, user)
+
+    @app.post("/api/auth/logout")
+    def logout_route(request: Request) -> JSONResponse:
+        end_session(request.cookies.get(SESSION_COOKIE))
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(SESSION_COOKIE)
+        return response
+
+    @app.get("/api/auth/me")
+    def me_route(request: Request) -> dict:
+        user = request.scope.get("plotforge_user")
+        return {"login_required": login_on, "user": user.public() if user else None}
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
@@ -314,6 +384,43 @@ def _ai_error_message(exc: Exception) -> str:
     if isinstance(exc, ValueError):
         return "AI 응답을 해석하지 못했어요. 다시 시도해 주세요."
     return f"AI를 사용할 수 없어요: {exc}"
+
+
+_PUBLIC_PATHS = ("/login", "/static/", "/api/auth/", "/api/health")
+
+
+class SessionMiddleware:
+    """Resolves the session cookie and runs the request as that user's data store."""
+
+    def __init__(self, app, *, require_login: bool) -> None:
+        self.app = app
+        self.require_login = require_login
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        user = user_for_session(request.cookies.get(SESSION_COOKIE)) if self.require_login else None
+        scope["plotforge_user"] = user
+        path = scope.get("path", "")
+        if self.require_login and user is None and not path.startswith(_PUBLIC_PATHS):
+            if path.startswith("/api/"):
+                response = JSONResponse(status_code=401, content={"detail": "로그인이 필요해요. 다시 로그인해 주세요."})
+            else:
+                response = RedirectResponse("/login", status_code=303)
+            await response(scope, receive, send)
+            return
+        token = set_current_user(user.id if user else None)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            reset_current_user(token)
+
+
+def _is_https(request: Request) -> bool:
+    forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or forwarded == "https"
 
 
 def _configured_workspace_path() -> Path | None:

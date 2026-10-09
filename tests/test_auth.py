@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import json
+
+from fastapi.testclient import TestClient
+
+import plotforge.workspaces as workspace_store
+from plotforge.app import create_app
+
+WRITING_URL = "/api/workspaces/royal-mystery/writings/episode_royal_01"
+
+
+def _setup(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
+    monkeypatch.delenv("PLOTFORGE_SIGNUP_CODE", raising=False)
+    monkeypatch.delenv("PLOTFORGE_AUTH_DB_PATH", raising=False)
+    workspace_store._reset_loaded_stores()
+
+
+def _client() -> TestClient:
+    return TestClient(create_app(require_login=True))
+
+
+def _signup(client: TestClient, email: str, password: str = "password123", **extra) -> None:
+    response = client.post("/api/auth/signup", json={"email": email, "password": password, **extra})
+    assert response.status_code == 200, response.text
+
+
+def _body(client: TestClient) -> str:
+    writings = client.get("/api/workspaces/royal-mystery").json()["writings"]
+    return next(item["body"] for item in writings if item["id"] == "episode_royal_01")
+
+
+def test_signed_out_visitors_are_sent_to_login(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+    client = _client()
+
+    page = client.get("/", follow_redirects=False)
+    assert page.status_code == 303
+    assert page.headers["location"] == "/login"
+    assert client.get("/api/workspaces").status_code == 401
+    assert client.get("/login").status_code == 200
+    assert client.get("/static/app.js").status_code == 200
+    assert client.get("/api/auth/me").json() == {"login_required": True, "user": None}
+
+
+def test_each_account_has_its_own_manuscripts(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+    alice, bob = _client(), _client()
+    _signup(alice, "alice@example.com", display_name="앨리스")
+    _signup(bob, "bob@example.com")
+    original = _body(bob)
+
+    saved = alice.put(WRITING_URL, json={"title": "1화 · 독이 든 축배", "body": "앨리스의 원고"})
+    assert saved.status_code == 200
+    assert _body(alice) == "앨리스의 원고"
+    assert _body(bob) == original
+
+    # Survives a restart: each account's data is read back from its own file.
+    workspace_store._reset_loaded_stores()
+    assert _body(alice) == "앨리스의 원고"
+    assert _body(bob) == original
+    assert alice.get("/api/auth/me").json()["user"]["display_name"] == "앨리스"
+    assert "앨리스" in alice.get("/").text
+
+
+def test_login_logout_and_wrong_password(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+    client = _client()
+    _signup(client, "Writer@Example.com")
+    assert client.post("/api/auth/logout").status_code == 200
+    assert client.get("/api/workspaces").status_code == 401
+
+    wrong = client.post("/api/auth/login", json={"email": "writer@example.com", "password": "nope-nope"})
+    assert wrong.status_code == 401
+    assert wrong.json()["detail"] == "이메일 또는 비밀번호가 맞지 않아요."
+    unknown = client.post("/api/auth/login", json={"email": "ghost@example.com", "password": "password123"})
+    assert unknown.json()["detail"] == wrong.json()["detail"]
+
+    assert client.post("/api/auth/login", json={"email": " WRITER@example.com", "password": "password123"}).status_code == 200
+    assert client.get("/api/workspaces").status_code == 200
+
+
+def test_signup_validation(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+    client = _client()
+    assert client.post("/api/auth/signup", json={"email": "not-an-email", "password": "password123"}).status_code == 400
+    short = client.post("/api/auth/signup", json={"email": "a@example.com", "password": "short"})
+    assert short.status_code == 400
+    assert "8자" in short.json()["detail"]
+    _signup(client, "a@example.com")
+    duplicate = _client().post("/api/auth/signup", json={"email": "A@example.com", "password": "password123"})
+    assert duplicate.status_code == 400
+
+
+def test_invite_code_gates_signup(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+    monkeypatch.setenv("PLOTFORGE_SIGNUP_CODE", "secret-code")
+    client = _client()
+    assert "초대 코드" in client.get("/login").text
+    assert client.post("/api/auth/signup", json={"email": "a@example.com", "password": "password123"}).status_code == 400
+    _signup(client, "a@example.com", invite_code="secret-code")
+
+
+def test_first_account_inherits_existing_single_user_data(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+    legacy = TestClient(create_app(require_login=False))
+    assert legacy.put(WRITING_URL, json={"title": "1화 · 독이 든 축배", "body": "로그인 전 원고"}).status_code == 200
+    assert json.loads((tmp_path / "custom_workspaces.json").read_text(encoding="utf-8"))["writing_overrides"]
+
+    owner, guest = _client(), _client()
+    _signup(owner, "owner@example.com")
+    _signup(guest, "guest@example.com")
+    assert _body(owner) == "로그인 전 원고"
+    assert _body(guest) != "로그인 전 원고"

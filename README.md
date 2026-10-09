@@ -45,3 +45,14 @@ sudo docker restart npm-app-1
 
 That writes a manual proxy include for `pf.rsquared.kr` and forwards it to `plotforge:8000` on the shared Docker `proxy` network.
 SSL can be added later in NPM once DNS is live.
+
+## Accounts
+With `PLOTFORGE_REQUIRE_LOGIN=1` (set in `docker-compose.yml`) every visitor signs up or logs in at `/login`, and each account gets its own copy of the works and manuscripts.
+
+- Accounts and sessions live in SQLite at `/app/data/plotforge.db`; each account's data lives in `/app/data/users/<user id>/custom_workspaces.json`.
+- The first account created inherits the data saved before login existed (`/app/data/custom_workspaces.json`).
+- To limit sign-up to people you invite, put `PLOTFORGE_SIGNUP_CODE=<code>` in `/opt/plotforge/.env` on the server; the deploy script keeps that file.
+- All accounts share the server's Hermes AI login.
+- Login cookies are marked `Secure` only over HTTPS, so turn on SSL for `pf.rsquared.kr` in NPM.
+
+Without `PLOTFORGE_REQUIRE_LOGIN` (local `uvicorn`), the app runs single-user with no login.

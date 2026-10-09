@@ -361,7 +361,8 @@ def test_writing_consistency_check_reports_scene_timeline_and_pending_ontology()
     assert payload["metrics"]["referenced_entities"] >= 2
     assert payload["metrics"]["pending_candidates"] >= 2
     assert {item["type"] for item in payload["checks"]} >= {"scene_link", "pending_ontology", "ontology_impact"}
-    assert any(item["status"] == "warn" and item["type"] == "scene_link" for item in payload["checks"])
+    assert any(item["status"] == "ok" and item["type"] == "scene_link" for item in payload["checks"])
+    assert payload["writing"]["scene_id"] == "scene_trial"
     assert any("설정 변화 감지" in action for action in payload["next_actions"])
     assert all("graph_diff" not in candidate for candidate in payload["pending_candidates"])
 
@@ -543,14 +544,37 @@ def test_next_episode_requires_known_workspace() -> None:
     assert response.status_code == 404
 
 
-def test_writing_ai_editor_uses_full_manuscript_and_ontology_then_applies_version(tmp_path, monkeypatch) -> None:
+def _reset_store(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
     workspace_store._CUSTOM_WORKSPACES.clear()
     workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
     workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
     workspace_store._LOADED_CUSTOM_PATH = None
-    client = TestClient(create_app())
+
+
+class FakeReviser:
+    def __init__(self) -> None:
+        self.calls = 0
+        self.context = None
+
+    def revise_writing(self, request, *, context):
+        self.calls += 1
+        self.context = context
+        return {
+            "model": "fake-editor",
+            "body": f"시온은 떨리는 손을 감췄다. ({request['instruction']})",
+            "ontology_changes": [
+                {"change_type": "추가", "target_type": "State", "target_name": "시온의 동요", "description": "시온의 감정 상태가 드러난다."}
+            ],
+        }
+
+
+def test_writing_ai_editor_previews_with_ai_then_applies_the_previewed_body(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    reviser = FakeReviser()
+    client = TestClient(create_app(codex_service=reviser))
 
     preview = client.post(
         "/api/workspaces/royal-mystery/writings/episode_royal_02/ai-edit",
@@ -559,23 +583,84 @@ def test_writing_ai_editor_uses_full_manuscript_and_ontology_then_applies_versio
     assert preview.status_code == 200
     payload = preview.json()
     assert payload["original_body"].startswith("아린은 북문")
-    assert "시온의 동요를 더 선명하게" in payload["revised_body"]
-    assert payload["diff"]["before"] != payload["diff"]["after"]
-    assert payload["agent_context"]["ontology"]["entities"]
+    assert payload["revised_body"].startswith("시온은 떨리는 손을")
+    assert "AI 수정 반영" not in payload["revised_body"]
     assert payload["agent_context"]["manuscript"]["body"].startswith("아린은 북문")
-    assert "ontology_update_candidates" in payload
-    assert "conflict_issues" in payload
+    assert payload["ontology_update_candidates"][0]["target_name"] == "시온의 동요"
     assert "writing" not in payload
+    assert reviser.calls == 1
 
     applied = client.post(
         "/api/workspaces/royal-mystery/writings/episode_royal_02/ai-edit",
-        json={"instruction": "시온의 동요를 더 선명하게", "apply": True},
+        json={
+            "instruction": "시온의 동요를 더 선명하게",
+            "apply": True,
+            "base_revision": payload["base_revision"],
+            "revised_body": payload["revised_body"],
+            "ontology_update_candidates": payload["ontology_update_candidates"],
+        },
     )
     assert applied.status_code == 200
-    applied_payload = applied.json()
-    assert applied_payload["writing"]["revision"] == 2
-    assert "시온의 동요를 더 선명하게" in applied_payload["writing"]["body"]
-    assert applied_payload["writing"]["versions"][0]["revision"] == 1
+    writing = applied.json()["writing"]
+    assert reviser.calls == 1
+    assert writing["body"] == payload["revised_body"]
+    assert writing["revision"] == 2
+    assert writing["versions"][0]["body"].startswith("아린은 북문")
+    pending = client.get("/api/workspaces/royal-mystery").json()["ontology_candidates"]
+    assert any(candidate["target_name"] == "시온의 동요" for candidate in pending)
+
+
+def test_writing_ai_editor_reports_readable_error_when_ai_is_unavailable(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+
+    class BrokenAgent:
+        def revise_writing(self, request, *, context):
+            raise RuntimeError("Hermes 로그인 정보를 찾지 못했습니다")
+
+        def generate_current_writing(self, request, *, context):
+            raise RuntimeError("Hermes 로그인 정보를 찾지 못했습니다")
+
+    client = TestClient(create_app(codex_service=BrokenAgent()))
+    edit = client.post(
+        "/api/workspaces/royal-mystery/writings/episode_royal_02/ai-edit",
+        json={"instruction": "긴장감 강화", "apply": True},
+    )
+    assert edit.status_code == 503
+    assert "Hermes 로그인 정보를 찾지 못했습니다" in edit.json()["detail"]
+
+    write = client.post("/api/workspaces/royal-mystery/writings/current-episode", json={"episode_goal": "추적"})
+    assert write.status_code == 503
+    assert write.json()["detail"].startswith("AI를 사용할 수 없어요")
+
+    body = client.get("/api/workspaces/royal-mystery").json()["writings"]
+    assert next(item for item in body if item["id"] == "episode_royal_02")["revision"] == 1
+
+
+def test_create_writing_adds_next_episode_that_can_be_saved_and_persists(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    client = TestClient(create_app())
+
+    created = client.post("/api/workspaces/royal-mystery/writings", json={"title": "밀사의 그림자"})
+    assert created.status_code == 200
+    writing = created.json()["writing"]
+    assert writing["episode"] == 3
+    assert writing["title"] == "3화 · 밀사의 그림자"
+    assert writing["body"] == ""
+
+    saved = client.put(
+        f"/api/workspaces/royal-mystery/writings/{writing['id']}",
+        json={"title": writing["title"], "body": "아린은 밀사의 발자국을 따라갔다."},
+    )
+    assert saved.status_code == 200
+    assert saved.json()["writing"]["revision"] == 2
+
+    _reset_store(tmp_path, monkeypatch)
+    fresh = TestClient(create_app()).get("/api/workspaces/royal-mystery").json()["writings"]
+    third = next(item for item in fresh if item["id"] == writing["id"])
+    assert third["body"] == "아린은 밀사의 발자국을 따라갔다."
+    assert [item["episode"] for item in fresh] == [1, 2, 3]
+
+    assert client.post("/api/workspaces/missing/writings", json={}).status_code == 404
 
 
 def test_paragraph_editor_requires_known_workspace_writing_and_paragraph() -> None:
@@ -698,7 +783,7 @@ def test_public_ui_text_is_korean_first_without_old_english_labels() -> None:
     assert "/writings/next-episode" not in script
     assert "renderOntologyCandidates" in script
     assert "/ontology-candidates/${encodeURIComponent(candidateId)}" in script
-    assert "JSON.stringify({ status })" in script
+    assert "{ status }, 'PUT'" in script
     assert "팔란티어식 링크 분석" not in combined
     forbidden_ui_fragments = [
         "Story Ontology Workspace",
@@ -809,7 +894,8 @@ def test_writer_ide_activity_bar_and_episode_list_are_real_navigation() -> None:
     assert "data-explorer-writing-id" in script
     assert "explorer-writing-file" in script
     assert "formatWritingFileName" in script
-    assert "selectedWritingId = button.dataset.explorerWritingId" in script
+    assert "selectWriting(button.dataset.explorerWritingId)" in script
+    assert "data-new-writing" in script
     assert "activateMainTab(button.dataset.activityTarget" in script
     assert "원고 열기" not in combined
     assert "writing.summary" not in script
@@ -973,3 +1059,197 @@ def test_main_dashboard_uses_tabs_to_hide_inactive_sections() -> None:
     assert "display: none" in styles
     assert "toggleWorkspaceCreate" in script
     assert "선택한 탭만 표시" in combined
+
+
+def test_approved_candidates_are_listed_and_sent_to_ai_as_confirmed_settings(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    reviser = FakeReviser()
+    client = TestClient(create_app(codex_service=reviser))
+    detail = client.get("/api/workspaces/royal-mystery").json()
+    assert detail["approved_updates"] == []
+    candidate = detail["ontology_candidates"][0]
+
+    assert client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{candidate['id']}/approve").status_code == 200
+
+    approved = client.get("/api/workspaces/royal-mystery").json()["approved_updates"]
+    assert [item["id"] for item in approved] == [candidate["id"]]
+    client.post("/api/workspaces/royal-mystery/writings/episode_royal_02/ai-edit", json={"instruction": "긴장감"})
+    assert reviser.context["approved_updates"][0]["target_name"] == candidate["target_name"]
+
+
+def test_ai_scene_generation_uses_the_selected_workspace() -> None:
+    class RecordingAgent:
+        def generate(self, request, *, workspace):
+            from plotforge.codex import CodexGenerationResult, GeneratedScene
+
+            return CodexGenerationResult(
+                mode="scene",
+                model="fake",
+                raw_text=workspace.project.name,
+                scene=GeneratedScene(title="t", summary="s", draft="d", continuity_notes=[], suggested_revealed_facts=[]),
+            )
+
+    client = TestClient(create_app(codex_service=RecordingAgent()))
+    response = client.post(
+        "/api/ai/generate",
+        json={"workspace_id": "star-archive", "mode": "scene", "prompt": "장면", "chapter": 2, "pov_character_id": "char_rin"},
+    )
+    assert response.status_code == 200
+    assert response.json()["raw_text"] == client.get("/api/workspaces/star-archive").json()["project"]["name"]
+    missing = client.post("/api/ai/generate", json={"workspace_id": "missing", "mode": "scene", "prompt": "p", "chapter": 1, "pov_character_id": "x"})
+    assert missing.status_code == 404
+
+
+def test_scene_generation_prompt_includes_approved_settings(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+
+    class RecordingAgent:
+        workspace = None
+
+        def generate(self, request, *, workspace):
+            from plotforge.codex import CodexGenerationResult, GeneratedScene
+
+            RecordingAgent.workspace = workspace
+            return CodexGenerationResult(
+                mode="scene",
+                model="fake",
+                raw_text="",
+                scene=GeneratedScene(title="t", summary="s", draft="d", continuity_notes=[], suggested_revealed_facts=[]),
+            )
+
+    client = TestClient(create_app(codex_service=RecordingAgent()))
+    candidate = client.get("/api/workspaces/royal-mystery").json()["ontology_candidates"][0]
+    client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{candidate['id']}/approve")
+    client.post("/api/ai/generate", json={"workspace_id": "royal-mystery", "mode": "scene", "prompt": "p", "chapter": 4, "pov_character_id": "char_arin"})
+
+    assert any(
+        candidate["target_name"] in note and candidate["change_type"] in note
+        for note in RecordingAgent.workspace.approved_notes
+    )
+    from plotforge.codex import CodexGenerateRequest, PlotForgeCodexService
+
+    prompt = PlotForgeCodexService()._build_user_prompt(
+        CodexGenerateRequest(mode="scene", prompt="p", chapter=4, pov_character_id="char_arin"),
+        RecordingAgent.workspace,
+    )
+    assert "작가가 승인한 설정 업데이트" in prompt
+    assert candidate["target_name"] in prompt
+
+
+def test_applying_a_stale_ai_preview_is_rejected(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    client = TestClient(create_app(codex_service=FakeReviser()))
+    url = "/api/workspaces/royal-mystery/writings/episode_royal_02"
+    preview = client.post(f"{url}/ai-edit", json={"instruction": "긴장감"}).json()
+    assert preview["base_revision"] == 1
+    client.put(url, json={"title": "2화 · 북문 아래의 추궁", "body": "다른 곳에서 고친 원고"})
+
+    stale = client.post(
+        f"{url}/ai-edit",
+        json={"instruction": "긴장감", "apply": True, "base_revision": preview["base_revision"], "revised_body": preview["revised_body"]},
+    )
+    assert stale.status_code == 409
+    missing_revision = client.post(
+        f"{url}/ai-edit",
+        json={"instruction": "긴장감", "apply": True, "revised_body": preview["revised_body"]},
+    )
+    assert missing_revision.status_code == 422
+    current = next(item for item in client.get("/api/workspaces/royal-mystery").json()["writings"] if item["id"] == "episode_royal_02")
+    assert current["body"] == "다른 곳에서 고친 원고"
+
+
+def test_rewriting_an_episode_does_not_pass_old_approvals_to_new_changes(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+
+    class Writer:
+        def generate_current_writing(self, request, *, context):
+            return {
+                "title": "2화 · 북문 아래의 추궁",
+                "body": "새 원고",
+                "ontology_changes": [
+                    {"change_type": "추가", "target_type": "사건", "target_name": "검토 안 한 새 사건", "description": "새 후보"},
+                ],
+            }
+
+    client = TestClient(create_app(codex_service=Writer()))
+    approved_id = "candidate_episode_royal_02_1"
+    approved_name = next(c for c in client.get("/api/workspaces/royal-mystery").json()["ontology_candidates"] if c["id"] == approved_id)["target_name"]
+    assert client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{approved_id}/approve").status_code == 200
+
+    assert client.post(
+        "/api/workspaces/royal-mystery/writings/current-episode",
+        json={"writing_id": "episode_royal_02", "episode_goal": "추적"},
+    ).status_code == 200
+
+    detail = client.get("/api/workspaces/royal-mystery").json()
+    approved_names = [item["target_name"] for item in detail["approved_updates"]]
+    assert approved_name in approved_names
+    assert "검토 안 한 새 사건" not in approved_names
+    assert any(item["target_name"] == "검토 안 한 새 사건" for item in detail["ontology_candidates"])
+
+
+def test_successive_rewrites_keep_each_approved_version_of_a_target(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    descriptions = iter(["첫 승인 설명", "두 번째 승인 설명", "세 번째"])
+
+    class Writer:
+        def generate_current_writing(self, request, *, context):
+            return {
+                "title": "2화 · 북문 아래의 추궁",
+                "body": "새 원고",
+                "ontology_changes": [{"change_type": "추가", "target_type": "사건", "target_name": "밀사 추적", "description": next(descriptions)}],
+            }
+
+    client = TestClient(create_app(codex_service=Writer()))
+    rewrite = {"writing_id": "episode_royal_02", "episode_goal": "추적"}
+    candidate_id = "candidate_episode_royal_02_1"
+    for _ in range(2):
+        assert client.post("/api/workspaces/royal-mystery/writings/current-episode", json=rewrite).status_code == 200
+        assert client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{candidate_id}/approve").status_code == 200
+    assert client.post("/api/workspaces/royal-mystery/writings/current-episode", json=rewrite).status_code == 200
+
+    approved = [item["description"] for item in client.get("/api/workspaces/royal-mystery").json()["approved_updates"] if item["target_name"] == "밀사 추적"]
+    assert "첫 승인 설명" in approved
+    assert "두 번째 승인 설명" in approved
+
+
+def test_repeated_agent_candidates_for_same_target_get_distinct_ids(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    descriptions = iter(["처음 설명", "바뀐 설명"])
+
+    class Agent:
+        def chat_about_ontology(self, request, *, context):
+            return {"answer": "후보", "ontology_candidates": [{"target_type": "Entity", "target_name": "왕실 서기관", "description": next(descriptions)}]}
+
+    client = TestClient(create_app(codex_service=Agent()))
+    url = "/api/workspaces/royal-mystery/ontology-agent/chat"
+    first = client.post(url, json={"prompt": "추가"}).json()["extracted_candidates"][0]
+    assert client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{first['id']}/approve").status_code == 200
+    second = client.post(url, json={"prompt": "수정"}).json()["extracted_candidates"][0]
+
+    assert second["id"] != first["id"]
+    pending = client.get("/api/workspaces/royal-mystery").json()["ontology_candidates"]
+    assert any(item["id"] == second["id"] and item["description"] == "바뀐 설명" for item in pending)
+
+
+def test_ai_apply_does_not_overwrite_a_save_made_during_generation(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    from plotforge.workspaces import UpdateWritingRequest, update_writing
+
+    class SlowReviser:
+        def revise_writing(self, request, *, context):
+            update_writing(
+                "royal-mystery",
+                "episode_royal_02",
+                UpdateWritingRequest(title="2화 · 북문 아래의 추궁", body="생성 중에 다른 곳에서 고친 원고"),
+            )
+            return {"body": "오래된 원고 기반 AI 수정본", "ontology_changes": []}
+
+    client = TestClient(create_app(codex_service=SlowReviser()))
+    response = client.post(
+        "/api/workspaces/royal-mystery/writings/episode_royal_02/ai-edit",
+        json={"instruction": "긴장감", "apply": True},
+    )
+    assert response.status_code == 409
+    current = next(item for item in client.get("/api/workspaces/royal-mystery").json()["writings"] if item["id"] == "episode_royal_02")
+    assert current["body"] == "생성 중에 다른 곳에서 고친 원고"

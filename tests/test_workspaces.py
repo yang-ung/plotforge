@@ -1230,3 +1230,26 @@ def test_repeated_agent_candidates_for_same_target_get_distinct_ids(tmp_path, mo
     assert second["id"] != first["id"]
     pending = client.get("/api/workspaces/royal-mystery").json()["ontology_candidates"]
     assert any(item["id"] == second["id"] and item["description"] == "바뀐 설명" for item in pending)
+
+
+def test_ai_apply_does_not_overwrite_a_save_made_during_generation(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    from plotforge.workspaces import UpdateWritingRequest, update_writing
+
+    class SlowReviser:
+        def revise_writing(self, request, *, context):
+            update_writing(
+                "royal-mystery",
+                "episode_royal_02",
+                UpdateWritingRequest(title="2화 · 북문 아래의 추궁", body="생성 중에 다른 곳에서 고친 원고"),
+            )
+            return {"body": "오래된 원고 기반 AI 수정본", "ontology_changes": []}
+
+    client = TestClient(create_app(codex_service=SlowReviser()))
+    response = client.post(
+        "/api/workspaces/royal-mystery/writings/episode_royal_02/ai-edit",
+        json={"instruction": "긴장감", "apply": True},
+    )
+    assert response.status_code == 409
+    current = next(item for item in client.get("/api/workspaces/royal-mystery").json()["writings"] if item["id"] == "episode_royal_02")
+    assert current["body"] == "생성 중에 다른 곳에서 고친 원고"

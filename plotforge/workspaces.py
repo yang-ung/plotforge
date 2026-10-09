@@ -312,7 +312,28 @@ def create_workspace(request: CreateWorkspaceRequest) -> dict[str, Any]:
     return workspace_payload(workspace_id)
 
 
-def update_writing(workspace_id: str, writing_id: str, request: UpdateWritingRequest) -> dict[str, Any]:
+_UPDATE_WRITING_LOCK = threading.Lock()
+
+
+def update_writing(
+    workspace_id: str,
+    writing_id: str,
+    request: UpdateWritingRequest,
+    *,
+    expected_revision: int | None = None,
+) -> dict[str, Any]:
+    """Save a new revision; with expected_revision, refuse if the episode moved on."""
+    with _UPDATE_WRITING_LOCK:
+        return _update_writing(workspace_id, writing_id, request, expected_revision=expected_revision)
+
+
+def _update_writing(
+    workspace_id: str,
+    writing_id: str,
+    request: UpdateWritingRequest,
+    *,
+    expected_revision: int | None,
+) -> dict[str, Any]:
     registry = build_workspace_registry()
     if workspace_id not in registry:
         raise KeyError(workspace_id)
@@ -323,6 +344,8 @@ def update_writing(workspace_id: str, writing_id: str, request: UpdateWritingReq
 
     prior_versions = list(existing.get("versions") or [])
     current_revision = int(existing.get("revision") or len(prior_versions) + 1)
+    if expected_revision is not None and expected_revision != current_revision:
+        raise StaleRevisionError("AI가 수정하는 동안 원고가 바뀌었어요. 다시 시도해 주세요.")
     version_entry = {
         "revision": current_revision,
         "title": existing.get("title", ""),
@@ -496,6 +519,7 @@ def edit_writing_with_ai(
             workspace_id,
             writing_id,
             UpdateWritingRequest(title=title, body=revised_body, change_note=f"AI 수정: {request.instruction}"),
+            expected_revision=current_revision,
         )
         payload["writing"] = applied["writing"]
         if candidates:

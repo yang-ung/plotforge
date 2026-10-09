@@ -456,7 +456,7 @@ def test_created_workspace_persists_to_configured_runtime_file(tmp_path, monkeyp
     workspace_id = response.json()["id"]
     assert storage_path.exists()
 
-    workspace_module._CUSTOM_WORKSPACES.clear()
+    workspace_module._reset_loaded_stores()  # a restart: memory is gone, only the file remains
     fresh_client = TestClient(create_app(codex_service=StubCodexService()))
     detail = fresh_client.get(f"/api/workspaces/{workspace_id}")
 

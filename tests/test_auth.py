@@ -142,3 +142,14 @@ def test_concurrent_saves_of_one_account_all_land(tmp_path, monkeypatch) -> None
     bodies = {item["id"]: item["body"] for item in client.get("/api/workspaces/royal-mystery").json()["writings"]}
     assert bodies["episode_royal_01"].startswith("원고 ")
     assert bodies["episode_royal_02"].startswith("원고 ")
+
+
+def test_a_save_is_not_lost_when_another_request_reloads(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+    client = _client()
+    _signup(client, "a@example.com")
+    assert client.put(WRITING_URL, json={"title": "1화 · 독이 든 축배", "body": "첫 저장"}).status_code == 200
+    user_file = next(tmp_path.glob("users/*/custom_workspaces.json"))
+    # Another request's registry build must not pull older file contents over newer memory.
+    user_file.write_text(user_file.read_text(encoding="utf-8").replace("첫 저장", "디스크의 옛 내용"), encoding="utf-8")
+    assert _body(client) == "첫 저장"

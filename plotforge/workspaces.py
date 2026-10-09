@@ -1419,7 +1419,11 @@ def _custom_workspace_path() -> Path | None:
 def _load_custom_workspaces() -> None:
     store = _current_store()
     path = _custom_workspace_path()
-    if path != store.loaded_path:
+    # Read the file once per store. After that memory is the source of truth (this process
+    # is the only writer), so a later read can never overwrite an update with older data.
+    with _SAVE_LOCK:
+        if path == store.loaded_path:
+            return
         store.workspaces.clear()
         store.writing_overrides.clear()
         store.writing_additions.clear()
@@ -1427,49 +1431,52 @@ def _load_custom_workspaces() -> None:
         store.ontology_candidates.clear()
         store.story_hook_overrides.clear()
         store.loaded_path = path
-    if not path or not path.exists():
-        return
+        if path and path.exists():
+            _read_store(path, store)
+
+
+def _read_store(path: Path, store: _UserStore) -> None:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return
     for workspace_id, overrides in payload.get("writing_overrides", {}).items():
         if isinstance(overrides, dict):
-            _CUSTOM_WRITING_OVERRIDES[str(workspace_id)] = {
+            store.writing_overrides[str(workspace_id)] = {
                 str(writing_id): writing
                 for writing_id, writing in overrides.items()
                 if isinstance(writing, dict)
             }
     for workspace_id, additions in payload.get("writing_additions", {}).items():
         if isinstance(additions, list):
-            _CUSTOM_WRITING_ADDITIONS[str(workspace_id)] = [item for item in additions if isinstance(item, dict)]
+            store.writing_additions[str(workspace_id)] = [item for item in additions if isinstance(item, dict)]
     for workspace_id, decisions in payload.get("ontology_decisions", {}).items():
         if isinstance(decisions, dict):
-            _CUSTOM_ONTOLOGY_DECISIONS[str(workspace_id)] = {
+            store.ontology_decisions[str(workspace_id)] = {
                 str(candidate_id): str(status)
                 for candidate_id, status in decisions.items()
                 if str(status) in {"approved", "rejected", "pending"}
             }
     for workspace_id, candidates in payload.get("ontology_candidates", {}).items():
         if isinstance(candidates, list):
-            _CUSTOM_ONTOLOGY_CANDIDATES[str(workspace_id)] = [item for item in candidates if isinstance(item, dict)]
+            store.ontology_candidates[str(workspace_id)] = [item for item in candidates if isinstance(item, dict)]
     for workspace_id, overrides in payload.get("story_hook_overrides", {}).items():
         if isinstance(overrides, dict):
-            _CUSTOM_STORY_HOOK_OVERRIDES[str(workspace_id)] = {
+            store.story_hook_overrides[str(workspace_id)] = {
                 str(hook_id): override
                 for hook_id, override in overrides.items()
                 if isinstance(override, dict)
             }
     for item in payload.get("workspaces", []):
         workspace_id = str(item.get("id") or "").strip()
-        if not workspace_id or workspace_id in _CUSTOM_WORKSPACES:
+        if not workspace_id or workspace_id in store.workspaces:
             continue
         try:
             workspace = StoryWorkspace.model_validate(item.get("workspace", {}))
         except Exception:
             continue
         writings = item.get("writings") if isinstance(item.get("writings"), list) else []
-        _CUSTOM_WORKSPACES[workspace_id] = WorkspaceBundle(id=workspace_id, workspace=workspace, writings=writings)
+        store.workspaces[workspace_id] = WorkspaceBundle(id=workspace_id, workspace=workspace, writings=writings)
 
 
 def _save_custom_workspaces() -> None:

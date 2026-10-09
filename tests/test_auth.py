@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 
 from fastapi.testclient import TestClient
 
@@ -24,6 +25,12 @@ def _client() -> TestClient:
 def _signup(client: TestClient, email: str, password: str = "password123", **extra) -> None:
     response = client.post("/api/auth/signup", json={"email": email, "password": password, **extra})
     assert response.status_code == 200, response.text
+
+
+def _saved_payload(tmp_path, owner: str) -> dict:
+    with sqlite3.connect(tmp_path / "plotforge.db") as connection:
+        row = connection.execute("SELECT payload FROM workspace_data WHERE owner = ?", (owner,)).fetchone()
+    return json.loads(row[0])
 
 
 def _body(client: TestClient) -> str:
@@ -106,7 +113,7 @@ def test_first_account_inherits_existing_single_user_data(tmp_path, monkeypatch)
     _setup(tmp_path, monkeypatch)
     legacy = TestClient(create_app(require_login=False))
     assert legacy.put(WRITING_URL, json={"title": "1화 · 독이 든 축배", "body": "로그인 전 원고"}).status_code == 200
-    assert json.loads((tmp_path / "custom_workspaces.json").read_text(encoding="utf-8"))["writing_overrides"]
+    assert _saved_payload(tmp_path, "")["writing_overrides"]
 
     owner, guest = _client(), _client()
     _signup(owner, "owner@example.com")
@@ -137,7 +144,6 @@ def test_concurrent_saves_of_one_account_all_land(tmp_path, monkeypatch) -> None
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         assert set(pool.map(save, range(16))) == {200}
-    assert not list(tmp_path.glob("users/*/*.tmp"))
     workspace_store._reset_loaded_stores()
     bodies = {item["id"]: item["body"] for item in client.get("/api/workspaces/royal-mystery").json()["writings"]}
     assert bodies["episode_royal_01"].startswith("원고 ")
@@ -149,9 +155,9 @@ def test_a_save_is_not_lost_when_another_request_reloads(tmp_path, monkeypatch) 
     client = _client()
     _signup(client, "a@example.com")
     assert client.put(WRITING_URL, json={"title": "1화 · 독이 든 축배", "body": "첫 저장"}).status_code == 200
-    user_file = next(tmp_path.glob("users/*/custom_workspaces.json"))
-    # Another request's registry build must not pull older file contents over newer memory.
-    user_file.write_text(user_file.read_text(encoding="utf-8").replace("첫 저장", "디스크의 옛 내용"), encoding="utf-8")
+    # Another request's registry build must not pull older saved contents over newer memory.
+    with sqlite3.connect(tmp_path / "plotforge.db") as connection:
+        connection.execute("UPDATE workspace_data SET payload = replace(payload, '첫 저장', '디스크의 옛 내용')")
     assert _body(client) == "첫 저장"
 
 
@@ -165,7 +171,7 @@ def test_failed_data_adoption_rolls_back_the_first_signup(tmp_path, monkeypatch)
     def broken_copy(*args, **kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(auth.shutil, "copy2", broken_copy)
+    monkeypatch.setattr(auth.storage, "copy_owner_data", broken_copy)
     failing = TestClient(create_app(require_login=True), raise_server_exceptions=False)
     assert failing.post("/api/auth/signup", json={"email": "owner@example.com", "password": "password123"}).status_code == 500
     owner = _client()
@@ -174,3 +180,45 @@ def test_failed_data_adoption_rolls_back_the_first_signup(tmp_path, monkeypatch)
 
     _signup(owner, "owner@example.com")
     assert _body(owner) == "로그인 전 원고"
+
+
+def test_repeated_wrong_passwords_are_slowed_down(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+    client = _client()
+    _signup(client, "writer@example.com")
+    client.post("/api/auth/logout")
+
+    for _ in range(5):
+        wrong = client.post("/api/auth/login", json={"email": "writer@example.com", "password": "wrong-pass"})
+        assert wrong.status_code == 401
+    blocked = client.post("/api/auth/login", json={"email": "writer@example.com", "password": "password123"})
+    assert blocked.status_code == 429
+    assert "분 뒤에 다시" in blocked.json()["detail"]
+
+    # Someone else (another address) can still log in to their own account.
+    other = client.post(
+        "/api/auth/login",
+        json={"email": "writer@example.com", "password": "password123"},
+        headers={"x-forwarded-for": "203.0.113.9"},
+    )
+    assert other.status_code == 200
+
+
+def test_attempt_limiter_window_expires() -> None:
+    from plotforge.auth import AttemptLimiter, TooManyAttempts
+
+    now = [0.0]
+    limiter = AttemptLimiter(max_failures=2, window_seconds=60, clock=lambda: now[0])
+    limiter.fail("k")
+    limiter.fail("k")
+    try:
+        limiter.check("k")
+    except TooManyAttempts:
+        pass
+    else:
+        raise AssertionError("expected a cool-down")
+    now[0] = 61
+    limiter.check("k")
+    limiter.fail("k")
+    limiter.clear("k")
+    limiter.check("k")

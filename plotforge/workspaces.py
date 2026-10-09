@@ -4,17 +4,15 @@ from collections.abc import Iterator, MutableMapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
-import json
 import threading
-import os
 from datetime import UTC, datetime
 from pathlib import Path
 import re
-import tempfile
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from plotforge import storage
 from plotforge.ontology import (
     Character,
     Event,
@@ -131,6 +129,9 @@ class _UserStore:
     ontology_decisions: dict[str, dict[str, str]] = field(default_factory=dict)
     ontology_candidates: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     story_hook_overrides: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    # Built-in sample works and episodes can't be removed from the code, so deleting one hides it.
+    hidden_workspaces: list[str] = field(default_factory=list)
+    hidden_writings: dict[str, list[str]] = field(default_factory=dict)
     loaded_path: Any = _UNLOADED
 
 
@@ -316,6 +317,10 @@ def build_workspace_registry() -> dict[str, WorkspaceBundle]:
     }
     registry.update(_CUSTOM_WORKSPACES)
     _apply_writing_overrides(registry)
+    for workspace_id, hidden in _current_store().hidden_writings.items():
+        bundle = registry.get(workspace_id)
+        if bundle:
+            bundle.writings[:] = [writing for writing in bundle.writings if str(writing.get("id")) not in hidden]
     return registry
 
 
@@ -334,6 +339,10 @@ def workspace_for_ai(workspace_id: str) -> StoryWorkspace:
 
 
 def list_workspaces() -> list[dict[str, Any]]:
+    # A hidden sample work stays loadable by id (older links and defaults keep working);
+    # it just isn't offered in the list any more.
+    registry = build_workspace_registry()
+    hidden = set(_current_store().hidden_workspaces)
     return [
         {
             "id": bundle.id,
@@ -341,8 +350,62 @@ def list_workspaces() -> list[dict[str, Any]]:
             "premise": bundle.workspace.project.premise,
             "summary": bundle.workspace.summary(),
         }
-        for bundle in build_workspace_registry().values()
+        for bundle in registry.values()
+        if bundle.id not in hidden
     ]
+
+
+class DeleteRefusedError(ValueError):
+    """Deleting this would leave nothing to work on (message is shown as-is)."""
+
+
+def delete_workspace(workspace_id: str) -> dict[str, Any]:
+    with _UPDATE_WRITING_LOCK:
+        visible = [item["id"] for item in list_workspaces()]
+        if workspace_id not in visible:
+            raise KeyError(workspace_id)
+        if len(visible) <= 1:
+            raise DeleteRefusedError("작품이 하나는 남아 있어야 해요. 새 작품을 만든 뒤 지워 주세요.")
+        store = _current_store()
+        if workspace_id in store.workspaces:
+            del store.workspaces[workspace_id]
+            for per_workspace in (
+                store.writing_overrides,
+                store.writing_additions,
+                store.ontology_decisions,
+                store.ontology_candidates,
+                store.story_hook_overrides,
+                store.hidden_writings,
+            ):
+                per_workspace.pop(workspace_id, None)
+        else:
+            store.hidden_workspaces.append(workspace_id)
+        _save_custom_workspaces()
+        return {"deleted": workspace_id, "workspaces": list_workspaces()}
+
+
+def delete_writing(workspace_id: str, writing_id: str) -> dict[str, Any]:
+    with _UPDATE_WRITING_LOCK:
+        registry = build_workspace_registry()
+        if workspace_id not in registry:
+            raise KeyError(workspace_id)
+        bundle = registry[workspace_id]
+        if not any(str(writing.get("id")) == writing_id for writing in bundle.writings):
+            raise KeyError(writing_id)
+        if len(bundle.writings) <= 1:
+            raise DeleteRefusedError("작품에 화가 하나는 남아 있어야 해요.")
+        store = _current_store()
+        additions = store.writing_additions.get(workspace_id, [])
+        added = any(str(item.get("id")) == writing_id for item in additions)
+        store.writing_additions[workspace_id] = [item for item in additions if str(item.get("id")) != writing_id]
+        store.writing_overrides.get(workspace_id, {}).pop(writing_id, None)
+        custom = store.workspaces.get(workspace_id)
+        if custom is not None:
+            custom.writings[:] = [item for item in custom.writings if str(item.get("id")) != writing_id]
+        elif not added:
+            store.hidden_writings.setdefault(workspace_id, []).append(writing_id)
+        _save_custom_workspaces()
+        return {"deleted": writing_id, "workspace_id": workspace_id}
 
 
 def workspace_payload(workspace_id: str) -> dict[str, Any]:
@@ -1390,39 +1453,26 @@ def ontology_candidates_for_bundle(workspace_id: str, bundle: WorkspaceBundle, *
 
 def _legacy_workspace_path() -> Path | None:
     """The single-user data file (used when login is off)."""
-    raw = os.environ.get("PLOTFORGE_CUSTOM_WORKSPACES_PATH", "").strip()
-    if raw:
-        return Path(raw)
-    default = Path("/app/data/custom_workspaces.json")
-    if default.parent.exists():
-        return default
-    return None
+    return storage.legacy_workspace_path()
 
 
 def data_dir() -> Path | None:
-    legacy = _legacy_workspace_path()
-    return legacy.parent if legacy else None
+    return storage.data_dir()
 
 
-def user_workspace_path(user_id: str) -> Path | None:
-    base = data_dir()
-    return base / "users" / user_id / "custom_workspaces.json" if base else None
-
-
-def _custom_workspace_path() -> Path | None:
+def _current_owner() -> str:
     user_id = _CURRENT_USER_ID.get()
-    if user_id is None:
-        return _legacy_workspace_path()
-    return user_workspace_path(user_id)
+    return storage.SINGLE_USER if user_id is None else user_id
 
 
 def _load_custom_workspaces() -> None:
     store = _current_store()
-    path = _custom_workspace_path()
-    # Read the file once per store. After that memory is the source of truth (this process
+    db_path = storage.database_path()
+    key = (db_path, _current_owner())
+    # Read the saved data once per store. After that memory is the source of truth (this process
     # is the only writer), so a later read can never overwrite an update with older data.
     with _SAVE_LOCK:
-        if path == store.loaded_path:
+        if key == store.loaded_path:
             return
         store.workspaces.clear()
         store.writing_overrides.clear()
@@ -1430,16 +1480,19 @@ def _load_custom_workspaces() -> None:
         store.ontology_decisions.clear()
         store.ontology_candidates.clear()
         store.story_hook_overrides.clear()
-        store.loaded_path = path
-        if path and path.exists():
-            _read_store(path, store)
+        store.hidden_workspaces.clear()
+        store.hidden_writings.clear()
+        store.loaded_path = key
+        payload = storage.load_payload(_current_owner()) if db_path else None
+        if payload:
+            _read_store(payload, store)
 
 
-def _read_store(path: Path, store: _UserStore) -> None:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return
+def _read_store(payload: dict[str, Any], store: _UserStore) -> None:
+    store.hidden_workspaces.extend(str(item) for item in payload.get("hidden_workspaces", []) if isinstance(item, str))
+    for workspace_id, hidden in payload.get("hidden_writings", {}).items():
+        if isinstance(hidden, list):
+            store.hidden_writings[str(workspace_id)] = [str(item) for item in hidden if isinstance(item, str)]
     for workspace_id, overrides in payload.get("writing_overrides", {}).items():
         if isinstance(overrides, dict):
             store.writing_overrides[str(workspace_id)] = {
@@ -1480,20 +1533,18 @@ def _read_store(path: Path, store: _UserStore) -> None:
 
 
 def _save_custom_workspaces() -> None:
-    path = _custom_workspace_path()
-    if not path:
+    if not storage.database_path():
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
     # Saves from concurrent requests are serialized, so each writes the latest in-memory state.
     with _SAVE_LOCK:
-        _write_store(path, _current_store())
+        storage.save_payload(_current_owner(), _store_payload(_current_store()))
 
 
 _SAVE_LOCK = threading.Lock()
 
 
-def _write_store(path: Path, store: _UserStore) -> None:
-    payload = {
+def _store_payload(store: _UserStore) -> dict[str, Any]:
+    return {
         "workspaces": [
             {
                 "id": bundle.id,
@@ -1507,16 +1558,9 @@ def _write_store(path: Path, store: _UserStore) -> None:
         "ontology_decisions": store.ontology_decisions,
         "ontology_candidates": store.ontology_candidates,
         "story_hook_overrides": store.story_hook_overrides,
+        "hidden_workspaces": store.hidden_workspaces,
+        "hidden_writings": store.hidden_writings,
     }
-    # Write to a fresh temp file then rename, so a crash mid-write never leaves a half-written file.
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2)
-        os.replace(tmp_name, path)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
 
 
 def _apply_writing_overrides(registry: dict[str, WorkspaceBundle]) -> None:

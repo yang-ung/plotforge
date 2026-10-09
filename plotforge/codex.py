@@ -542,7 +542,8 @@ class PlotForgeCodexService:
     def _get_models(self, access_token: str) -> list[str]:
         if self._models is not None:
             return self._models
-        if self._hermes_auth_available is False:
+        # The Hermes model list is for the ChatGPT login; with an API key use the configured names.
+        if self._hermes_auth_available is False or (self._runtime or {}).get("provider") == "openai":
             self._models = _fallback_models()
             return self._models
         try:
@@ -1161,7 +1162,19 @@ def _load_runtime_from_auth_json() -> dict[str, Any]:
     }
 
 
+def _api_key_runtime() -> dict[str, Any] | None:
+    """An OpenAI API key set on the server wins over the Hermes ChatGPT login."""
+    api_key = (os.environ.get("PLOTFORGE_OPENAI_API_KEY", "") or os.environ.get("OPENAI_API_KEY", "")).strip()
+    if not api_key:
+        return None
+    base_url = os.environ.get("PLOTFORGE_OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1"
+    return {"provider": "openai", "source": "api-key", "api_key": api_key, "base_url": base_url, "auth_mode": "api_key"}
+
+
 def resolve_hermes_codex_runtime_credentials(hermes_auth_available: bool | None = None) -> dict[str, Any]:
+    api_key_runtime = _api_key_runtime()
+    if api_key_runtime:
+        return api_key_runtime
     should_try_hermes = hermes_auth_available is not False
     if should_try_hermes:
         try:

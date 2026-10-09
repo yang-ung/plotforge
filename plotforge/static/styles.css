@@ -1168,3 +1168,11 @@ button.secondary-button:disabled { cursor: not-allowed; opacity: 0.45; }
   .topbar-user { display: none; }
   .topbar-switch, .topbar-logout { padding: 6px 10px; font-size: 12px; }
 }
+
+/* Delete actions: quiet until hovered, so they are never mistaken for the main action. */
+.danger-link { background: none; border: none; padding: 4px 6px; color: var(--muted); font-size: 13px; cursor: pointer; }
+.danger-link:hover, .danger-link:focus-visible { color: var(--danger); text-decoration: underline; }
+.danger-line { display: flex; justify-content: flex-end; margin-top: 8px; }
+.workspace-card { position: relative; display: grid; }
+.workspace-card .workspace-chip { padding-right: 56px; }
+.workspace-delete { position: absolute; top: 10px; right: 8px; }

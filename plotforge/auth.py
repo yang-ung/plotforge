@@ -7,20 +7,19 @@ import hmac
 import os
 import re
 import secrets
-import shutil
 import sqlite3
 import tempfile
 import threading
+import time
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from plotforge.workspaces import _legacy_workspace_path, data_dir, user_workspace_path
+from plotforge import storage
 
 SESSION_COOKIE = "plotforge_session"
 SESSION_DAYS = 30
@@ -32,6 +31,54 @@ _DB_LOCK = threading.Lock()
 
 class AuthError(ValueError):
     """A sign-up or login problem the writer can fix (shown as-is)."""
+
+
+class TooManyAttempts(AuthError):
+    """Raised while a client is cooling down after repeated failures."""
+
+
+class AttemptLimiter:
+    """Counts failed attempts per key in a sliding window, in memory.
+
+    Keys combine the client address with the email, so someone guessing passwords is slowed
+    down without letting them lock the real owner out from elsewhere.
+    """
+
+    def __init__(self, *, max_failures: int, window_seconds: float, clock=time.monotonic) -> None:
+        self.max_failures = max_failures
+        self.window_seconds = window_seconds
+        self._clock = clock
+        self._failures: dict[str, deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def _recent(self, key: str, now: float) -> deque[float]:
+        failures = self._failures.get(key)
+        if failures is None:
+            return deque()
+        while failures and failures[0] <= now - self.window_seconds:
+            failures.popleft()
+        if not failures:
+            del self._failures[key]
+        return failures
+
+    def check(self, key: str) -> None:
+        with self._lock:
+            now = self._clock()
+            failures = self._recent(key, now)
+            if len(failures) >= self.max_failures:
+                wait = int(failures[0] + self.window_seconds - now) + 1
+                minutes = max(1, (wait + 59) // 60)
+                raise TooManyAttempts(f"시도가 너무 많아요. {minutes}분 뒤에 다시 시도해 주세요.")
+
+    def fail(self, key: str) -> None:
+        with self._lock:
+            now = self._clock()
+            self._recent(key, now)
+            self._failures.setdefault(key, deque()).append(now)
+
+    def clear(self, key: str) -> None:
+        with self._lock:
+            self._failures.pop(key, None)
 
 
 class SignupRequest(BaseModel):
@@ -61,48 +108,13 @@ def login_required() -> bool:
 
 
 def _db_path() -> Path:
-    raw = os.environ.get("PLOTFORGE_AUTH_DB_PATH", "").strip()
-    if raw:
-        return Path(raw)
-    base = data_dir()
-    if base:
-        return base / "plotforge.db"
-    return Path(tempfile.gettempdir()) / "plotforge-auth.db"
+    # Accounts share the database file with the saved works; without a data directory
+    # (local runs) they go to a temporary file.
+    return storage.database_path() or Path(tempfile.gettempdir()) / "plotforge-auth.db"
 
 
-@contextmanager
-def _db() -> Iterator[sqlite3.Connection]:
-    """One connection per call, committed and closed on the way out."""
-    connection = _connect()
-    try:
-        with connection:
-            yield connection
-    finally:
-        connection.close()
-
-
-def _connect() -> sqlite3.Connection:
-    path = _db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
-    connection.row_factory = sqlite3.Row
-    connection.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS users (
-            id TEXT PRIMARY KEY,
-            email TEXT NOT NULL UNIQUE,
-            display_name TEXT NOT NULL DEFAULT '',
-            password_hash TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS sessions (
-            token_hash TEXT PRIMARY KEY,
-            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            expires_at TEXT NOT NULL
-        );
-        """
-    )
-    return connection
+def _db():
+    return storage.transaction(_db_path())
 
 
 def _now() -> datetime:
@@ -160,18 +172,13 @@ def signup(request: SignupRequest) -> User:
         if is_first_user:
             # Copied before the account is committed: if the copy fails, the sign-up is rolled
             # back and can simply be retried, so the earlier manuscripts are never stranded.
-            _adopt_single_user_data(user.id)
+            _adopt_single_user_data(connection, user.id)
     return user
 
 
-def _adopt_single_user_data(user_id: str) -> None:
+def _adopt_single_user_data(connection: sqlite3.Connection, user_id: str) -> None:
     """The first account inherits what was written before login existed."""
-    legacy = _legacy_workspace_path()
-    target = user_workspace_path(user_id)
-    if not legacy or not target or not legacy.exists() or target.exists():
-        return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(legacy, target)
+    storage.copy_owner_data(connection, storage.SINGLE_USER, user_id)
 
 
 def authenticate(request: LoginRequest) -> User:

@@ -454,9 +454,9 @@ def test_created_workspace_persists_to_configured_runtime_file(tmp_path, monkeyp
     )
     assert response.status_code == 200
     workspace_id = response.json()["id"]
-    assert storage_path.exists()
+    assert (tmp_path / "plotforge.db").exists()
 
-    workspace_module._reset_loaded_stores()  # a restart: memory is gone, only the file remains
+    workspace_module._reset_loaded_stores()  # a restart: memory is gone, only the database remains
     fresh_client = TestClient(create_app(codex_service=StubCodexService()))
     detail = fresh_client.get(f"/api/workspaces/{workspace_id}")
 
@@ -506,3 +506,28 @@ def test_workspace_chat_requires_known_workspace() -> None:
 
     assert response.status_code == 404
     assert response.json()["detail"] == "workspace not found"
+
+
+def test_openai_api_key_is_used_instead_of_hermes_login(monkeypatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("PLOTFORGE_CODEX_MODEL", "gpt-test")
+    monkeypatch.setenv("PLOTFORGE_HERMES_AUTH_PATH", "/nonexistent/auth.json")
+
+    service = PlotForgeCodexService()
+    status = service.status()
+
+    assert status.connected is True
+    assert status.provider == "openai"
+    assert status.source == "api-key"
+    assert status.base_url == "https://api.openai.com/v1"
+    assert status.default_model == "gpt-test"
+
+
+def test_without_api_key_or_hermes_login_ai_reports_not_connected(monkeypatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("PLOTFORGE_OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("PLOTFORGE_HERMES_AUTH_PATH", "/nonexistent/auth.json")
+
+    status = PlotForgeCodexService(hermes_auth_available=False).status()
+
+    assert status.connected is False

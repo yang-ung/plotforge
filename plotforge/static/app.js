@@ -1136,9 +1136,9 @@ function paragraphOptions(body) {
 
 async function handleParagraphEdit(writingId, apply) {
   const instructionNode = document.getElementById(`paragraph-instruction-${writingId}`);
-  const resultNode = document.getElementById(`paragraph-edit-result-${writingId}`);
-  const previewButton = document.querySelector(`[data-paragraph-edit-id="${CSS.escape(writingId)}"]`);
-  const applyButton = document.querySelector(`[data-paragraph-apply-id="${CSS.escape(writingId)}"]`);
+  let resultNode = document.getElementById(`paragraph-edit-result-${writingId}`);
+  let previewButton = document.querySelector(`[data-paragraph-edit-id="${CSS.escape(writingId)}"]`);
+  let applyButton = document.querySelector(`[data-paragraph-apply-id="${CSS.escape(writingId)}"]`);
   const pending = pendingAiEdits.get(writingId);
   if (apply && !pending) {
     if (resultNode) resultNode.textContent = '먼저 "AI 수정 미리보기"로 변경안을 확인해 주세요.';
@@ -1151,6 +1151,10 @@ async function handleParagraphEdit(writingId, apply) {
     return;
   }
   if (!(await saveIfDirty())) return;
+  // Saving re-renders the assistant panel, so look the nodes up again.
+  resultNode = document.getElementById(`paragraph-edit-result-${writingId}`);
+  previewButton = document.querySelector(`[data-paragraph-edit-id="${CSS.escape(writingId)}"]`);
+  applyButton = document.querySelector(`[data-paragraph-apply-id="${CSS.escape(writingId)}"]`);
   if (resultNode) resultNode.innerHTML = apply ? '변경안을 원고에 저장하는 중입니다…' : 'AI가 원고 전체와 현재 설정을 읽고 고쳐 쓰는 중입니다…';
   [previewButton, applyButton].forEach(button => { if (button) button.disabled = true; });
   try {
@@ -1522,13 +1526,22 @@ function renderWritingAssistant(writing) {
     `;
     return;
   }
+  // Keep the writer's open tools and typed instructions when the same episode re-renders (e.g. after a save).
+  const sameWriting = target.querySelector('.assistant-selected-writing')?.dataset.assistantWritingId === writing.id;
+  const openTools = sameWriting ? [...target.querySelectorAll('details')].map(details => details.open) : [];
+  const typed = sameWriting ? [...target.querySelectorAll('textarea[id]')].map(node => [node.id, node.value]) : [];
   target.innerHTML = renderEpisodeSupportCard(writing);
+  target.querySelectorAll('details').forEach((details, index) => { if (openTools[index]) details.open = true; });
+  typed.forEach(([id, value]) => {
+    const node = document.getElementById(id);
+    if (node) node.value = value;
+  });
 }
 
 function renderEpisodeSupportCard(writing) {
   const changes = writing.ontology_changes || [];
   return `
-    <div class="assistant-selected-writing">
+    <div class="assistant-selected-writing" data-assistant-writing-id="${escapeHtml(writing.id)}">
       <span class="selected-episode-label">${formatWritingFileName(writing)}</span>
       <h3>선택한 화 보조 도구</h3>
       <p class="muted">연결 장면: ${escapeHtml(sceneDisplayName(writing.scene_id))}</p>

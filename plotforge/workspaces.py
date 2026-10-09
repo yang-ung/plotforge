@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import threading
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -340,7 +341,15 @@ def update_writing(workspace_id: str, writing_id: str, request: UpdateWritingReq
     }
 
 
+_CREATE_WRITING_LOCK = threading.Lock()
+
+
 def create_writing(workspace_id: str, request: CreateWritingRequest) -> dict[str, Any]:
+    with _CREATE_WRITING_LOCK:
+        return _create_writing(workspace_id, request)
+
+
+def _create_writing(workspace_id: str, request: CreateWritingRequest) -> dict[str, Any]:
     registry = build_workspace_registry()
     if workspace_id not in registry:
         raise KeyError(workspace_id)
@@ -484,7 +493,7 @@ def edit_writing_with_ai(
         )
         payload["writing"] = applied["writing"]
         if candidates:
-            _add_custom_ontology_candidates(workspace_id, candidates)
+            payload["ontology_update_candidates"] = _add_custom_ontology_candidates(workspace_id, candidates)
     return payload
 
 
@@ -518,7 +527,7 @@ def chat_about_ontology(workspace_id: str, request: OntologyAgentChatRequest, *,
         title="온톨로지 Agent 응답",
     )
     if candidates:
-        _add_custom_ontology_candidates(workspace_id, candidates)
+        candidates = _add_custom_ontology_candidates(workspace_id, candidates)
     return {
         "workspace_id": workspace_id,
         "model": agent_payload.get("model") or request.model,
@@ -575,7 +584,7 @@ def extract_ontology_from_writing(
         title=str(writing.get("title") or "회차 원고 온톨로지 추출"),
     )
     if candidates:
-        _add_custom_ontology_candidates(workspace_id, candidates)
+        candidates = _add_custom_ontology_candidates(workspace_id, candidates)
     return {
         "workspace_id": workspace_id,
         "writing_id": writing_id,
@@ -809,14 +818,36 @@ def _unique_candidate_id(workspace_id: str, source: str, target_name: str) -> st
     return f"candidate_{source}_{workspace_id}_{slug}"
 
 
-def _add_custom_ontology_candidates(workspace_id: str, candidates: list[dict[str, Any]]) -> None:
+def _add_custom_ontology_candidates(workspace_id: str, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Store candidates and return them with their stored ids.
+
+    Ids derive from source + target name, so a later candidate for the same target
+    with different content gets a versioned id instead of being dropped.
+    """
     additions = _CUSTOM_ONTOLOGY_CANDIDATES.setdefault(workspace_id, [])
-    existing_ids = {str(item.get("id")) for item in additions}
+    by_id = {str(item.get("id")): item for item in additions}
+    stored: list[dict[str, Any]] = []
     for candidate in candidates:
-        if candidate["id"] not in existing_ids:
-            additions.append(candidate)
-            existing_ids.add(candidate["id"])
+        base_id = str(candidate["id"])
+        candidate_id = base_id
+        version = 2
+        while candidate_id in by_id and not _same_candidate_content(by_id[candidate_id], candidate):
+            candidate_id = f"{base_id}_v{version}"
+            version += 1
+        if candidate_id in by_id:
+            stored.append(by_id[candidate_id])
+            continue
+        entry = {**candidate, "id": candidate_id}
+        additions.append(entry)
+        by_id[candidate_id] = entry
+        stored.append(entry)
     _save_custom_workspaces()
+    return stored
+
+
+def _same_candidate_content(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    keys = ("change_type", "target_type", "target_name", "description")
+    return all(str(left.get(key) or "") == str(right.get(key) or "") for key in keys)
 
 
 def _ontology_agent_answer(prompt: str, context: dict[str, Any], candidates: list[dict[str, Any]]) -> str:

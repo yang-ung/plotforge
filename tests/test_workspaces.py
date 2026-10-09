@@ -1202,3 +1202,22 @@ def test_successive_rewrites_keep_each_approved_version_of_a_target(tmp_path, mo
     approved = [item["description"] for item in client.get("/api/workspaces/royal-mystery").json()["approved_updates"] if item["target_name"] == "밀사 추적"]
     assert "첫 승인 설명" in approved
     assert "두 번째 승인 설명" in approved
+
+
+def test_repeated_agent_candidates_for_same_target_get_distinct_ids(tmp_path, monkeypatch) -> None:
+    _reset_store(tmp_path, monkeypatch)
+    descriptions = iter(["처음 설명", "바뀐 설명"])
+
+    class Agent:
+        def chat_about_ontology(self, request, *, context):
+            return {"answer": "후보", "ontology_candidates": [{"target_type": "Entity", "target_name": "왕실 서기관", "description": next(descriptions)}]}
+
+    client = TestClient(create_app(codex_service=Agent()))
+    url = "/api/workspaces/royal-mystery/ontology-agent/chat"
+    first = client.post(url, json={"prompt": "추가"}).json()["extracted_candidates"][0]
+    assert client.post(f"/api/workspaces/royal-mystery/ontology-candidates/{first['id']}/approve").status_code == 200
+    second = client.post(url, json={"prompt": "수정"}).json()["extracted_candidates"][0]
+
+    assert second["id"] != first["id"]
+    pending = client.get("/api/workspaces/royal-mystery").json()["ontology_candidates"]
+    assert any(item["id"] == second["id"] and item["description"] == "바뀐 설명" for item in pending)

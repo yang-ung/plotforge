@@ -231,14 +231,19 @@ async function selectWriting(writingId) {
   document.getElementById('writings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-async function handleCreateWriting(event) {
-  const button = event?.currentTarget;
-  if (!(await saveIfDirty())) return;
-  if (button) {
-    button.disabled = true;
-    button.textContent = '새 화 만드는 중…';
-  }
+let creatingWriting = false;
+
+async function handleCreateWriting() {
+  if (creatingWriting) return;
+  creatingWriting = true;
   try {
+    if (!(await saveIfDirty())) return;
+    // Saving may re-render the explorer, so look the button up again.
+    const button = document.querySelector('[data-new-writing]');
+    if (button) {
+      button.disabled = true;
+      button.textContent = '새 화 만드는 중…';
+    }
     const data = await postJson(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/writings`, {});
     selectedWritingId = data.writing.id;
     await loadWorkspace(activeWorkspaceId);
@@ -249,6 +254,7 @@ async function handleCreateWriting(event) {
   } catch (error) {
     alert(`새 화를 만들지 못했어요: ${errorText(error)}`);
   } finally {
+    creatingWriting = false;
     const refreshed = document.querySelector('[data-new-writing]');
     if (refreshed) {
       refreshed.disabled = false;

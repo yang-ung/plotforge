@@ -1344,7 +1344,7 @@ def _load_custom_workspaces() -> None:
             _CUSTOM_ONTOLOGY_DECISIONS[str(workspace_id)] = {
                 str(candidate_id): str(status)
                 for candidate_id, status in decisions.items()
-                if str(status) in {"approved", "rejected"}
+                if str(status) in {"approved", "rejected", "pending"}
             }
     for workspace_id, candidates in payload.get("ontology_candidates", {}).items():
         if isinstance(candidates, list):

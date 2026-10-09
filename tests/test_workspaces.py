@@ -1185,6 +1185,16 @@ def test_rewriting_an_episode_does_not_pass_old_approvals_to_new_changes(tmp_pat
     assert "검토 안 한 새 사건" not in approved_names
     assert any(item["target_name"] == "검토 안 한 새 사건" for item in detail["ontology_candidates"])
 
+    # Un-approving the archived approval must survive a reload from disk.
+    archived_id = next(item["id"] for item in detail["approved_updates"] if item["target_name"] == approved_name)
+    assert client.put(f"/api/workspaces/royal-mystery/ontology-candidates/{archived_id}", json={"status": "pending"}).status_code == 200
+    workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
+    workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
+    workspace_store._LOADED_CUSTOM_PATH = None
+    reloaded = client.get("/api/workspaces/royal-mystery").json()
+    assert approved_name not in [item["target_name"] for item in reloaded["approved_updates"]]
+    assert archived_id in {item["id"] for item in reloaded["ontology_candidates"]}
+
 
 def test_successive_rewrites_keep_each_approved_version_of_a_target(tmp_path, monkeypatch) -> None:
     _reset_store(tmp_path, monkeypatch)

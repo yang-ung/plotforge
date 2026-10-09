@@ -393,7 +393,7 @@ def _ai_call(fn, *args, **kwargs):
 def _ai_error_message(exc: Exception) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
         if exc.response.status_code in (401, 403):
-            return "AI 로그인이 만료됐어요. 서버의 AI 로그인 상태를 확인해 주세요."
+            return "AI 인증이 만료됐거나 API 키가 맞지 않아요. 서버의 AI 설정(OPENAI_API_KEY 또는 Hermes 로그인)을 확인해 주세요."
         return f"AI 서버가 요청을 처리하지 못했어요 (HTTP {exc.response.status_code}). 잠시 후 다시 시도해 주세요."
     if isinstance(exc, httpx.HTTPError):
         return "AI 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요."

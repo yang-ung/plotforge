@@ -10,6 +10,9 @@ services:
       # Set this on the server (e.g. in a .env file next to this compose file) so only
       # people you give the code to can sign up. Leave it empty to allow open sign-up.
       PLOTFORGE_SIGNUP_CODE: ${PLOTFORGE_SIGNUP_CODE:-}
+      # With an OpenAI API key in .env the AI uses it; leave it empty to use the Hermes login below.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      PLOTFORGE_CODEX_MODEL: ${PLOTFORGE_CODEX_MODEL:-}
       HERMES_REPO_PATH: /opt/hermes-agent
       PLOTFORGE_HERMES_AUTH_PATH: /root/.hermes/auth.json
     volumes:

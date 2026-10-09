@@ -53,7 +53,7 @@ With `PLOTFORGE_REQUIRE_LOGIN=1` (set in `docker-compose.yml`) every visitor sig
 - Backups: a copy of the whole database is written once a day to `/app/data/backups/` (last 14 days kept), and each account keeps up to 50 earlier copies of its data, at most one per 10 minutes. To restore from a daily backup, stop the app and copy the file over `plotforge.db`. To roll one account back, use `scripts/restore_history.py` (see the file for steps).
 - The first account created inherits the data saved before login existed (`/app/data/custom_workspaces.json`).
 - To limit sign-up to people you invite, put `PLOTFORGE_SIGNUP_CODE=<code>` in `/opt/plotforge/.env` on the server; the deploy script keeps that file.
-- All accounts share the server's Hermes AI login.
+- All accounts share one AI connection. Put `OPENAI_API_KEY=<key>` in `/opt/plotforge/.env` to use an OpenAI API key (optionally `PLOTFORGE_CODEX_MODEL=<model>` to pick the model); without it the server's Hermes ChatGPT login is used.
 - Five wrong passwords for one email from one address, or twenty failed attempts from one address, pause logins from there for 15 minutes.
 - Login cookies are marked `Secure` only over HTTPS, so turn on SSL for `pf.rsquared.kr` in NPM.
 

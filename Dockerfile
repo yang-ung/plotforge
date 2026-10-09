@@ -8,6 +8,7 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY plotforge ./plotforge
+COPY scripts/restore_history.py ./scripts/restore_history.py
 
 RUN python -m pip install --upgrade pip && \
     pip install .

@@ -14,9 +14,11 @@ from fastapi.templating import Jinja2Templates
 from plotforge.auth import (
     SESSION_COOKIE,
     SESSION_DAYS,
+    AttemptLimiter,
     AuthError,
     LoginRequest,
     SignupRequest,
+    TooManyAttempts,
     authenticate,
     create_session,
     end_session,
@@ -151,20 +153,34 @@ def create_app(
         )
         return response
 
+    # Per address+email for password guessing, per address for spraying many emails or invite codes.
+    account_attempts = AttemptLimiter(max_failures=5, window_seconds=15 * 60)
+    address_attempts = AttemptLimiter(max_failures=20, window_seconds=15 * 60)
+
+    def _guarded(request: Request, email: str, kind: str, action, failure_status: int):
+        address = _client_address(request)
+        keys = [(account_attempts, f"{kind}:{address}:{email.strip().lower()}"), (address_attempts, f"{kind}:{address}")]
+        try:
+            for limiter, key in keys:
+                limiter.check(key)
+            result = action()
+        except TooManyAttempts as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from None
+        except AuthError as exc:
+            for limiter, key in keys:
+                limiter.fail(key)
+            raise HTTPException(status_code=failure_status, detail=str(exc)) from None
+        account_attempts.clear(keys[0][1])
+        return result
+
     @app.post("/api/auth/signup")
     def signup_route(request: Request, payload: SignupRequest) -> JSONResponse:
-        try:
-            user = signup(payload)
-        except AuthError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from None
+        user = _guarded(request, payload.email, "signup", lambda: signup(payload), 400)
         return _session_response(request, user)
 
     @app.post("/api/auth/login")
     def login_route(request: Request, payload: LoginRequest) -> JSONResponse:
-        try:
-            user = authenticate(payload)
-        except AuthError as exc:
-            raise HTTPException(status_code=401, detail=str(exc)) from None
+        user = _guarded(request, payload.email, "login", lambda: authenticate(payload), 401)
         return _session_response(request, user)
 
     @app.post("/api/auth/logout")
@@ -416,6 +432,15 @@ class SessionMiddleware:
             await self.app(scope, receive, send)
         finally:
             reset_current_user(token)
+
+
+def _client_address(request: Request) -> str:
+    # Nginx Proxy Manager appends the address it saw to X-Forwarded-For, so the last entry is the
+    # one a client cannot forge; anything earlier in the header came from the client itself.
+    forwarded = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
+    if forwarded:
+        return forwarded[-1]
+    return request.client.host if request.client else "unknown"
 
 
 def _is_https(request: Request) -> bool:

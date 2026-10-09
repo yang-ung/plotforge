@@ -4,17 +4,15 @@ from collections.abc import Iterator, MutableMapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
-import json
 import threading
-import os
 from datetime import UTC, datetime
 from pathlib import Path
 import re
-import tempfile
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from plotforge import storage
 from plotforge.ontology import (
     Character,
     Event,
@@ -1390,39 +1388,26 @@ def ontology_candidates_for_bundle(workspace_id: str, bundle: WorkspaceBundle, *
 
 def _legacy_workspace_path() -> Path | None:
     """The single-user data file (used when login is off)."""
-    raw = os.environ.get("PLOTFORGE_CUSTOM_WORKSPACES_PATH", "").strip()
-    if raw:
-        return Path(raw)
-    default = Path("/app/data/custom_workspaces.json")
-    if default.parent.exists():
-        return default
-    return None
+    return storage.legacy_workspace_path()
 
 
 def data_dir() -> Path | None:
-    legacy = _legacy_workspace_path()
-    return legacy.parent if legacy else None
+    return storage.data_dir()
 
 
-def user_workspace_path(user_id: str) -> Path | None:
-    base = data_dir()
-    return base / "users" / user_id / "custom_workspaces.json" if base else None
-
-
-def _custom_workspace_path() -> Path | None:
+def _current_owner() -> str:
     user_id = _CURRENT_USER_ID.get()
-    if user_id is None:
-        return _legacy_workspace_path()
-    return user_workspace_path(user_id)
+    return storage.SINGLE_USER if user_id is None else user_id
 
 
 def _load_custom_workspaces() -> None:
     store = _current_store()
-    path = _custom_workspace_path()
-    # Read the file once per store. After that memory is the source of truth (this process
+    db_path = storage.database_path()
+    key = (db_path, _current_owner())
+    # Read the saved data once per store. After that memory is the source of truth (this process
     # is the only writer), so a later read can never overwrite an update with older data.
     with _SAVE_LOCK:
-        if path == store.loaded_path:
+        if key == store.loaded_path:
             return
         store.workspaces.clear()
         store.writing_overrides.clear()
@@ -1430,16 +1415,13 @@ def _load_custom_workspaces() -> None:
         store.ontology_decisions.clear()
         store.ontology_candidates.clear()
         store.story_hook_overrides.clear()
-        store.loaded_path = path
-        if path and path.exists():
-            _read_store(path, store)
+        store.loaded_path = key
+        payload = storage.load_payload(_current_owner()) if db_path else None
+        if payload:
+            _read_store(payload, store)
 
 
-def _read_store(path: Path, store: _UserStore) -> None:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return
+def _read_store(payload: dict[str, Any], store: _UserStore) -> None:
     for workspace_id, overrides in payload.get("writing_overrides", {}).items():
         if isinstance(overrides, dict):
             store.writing_overrides[str(workspace_id)] = {
@@ -1480,20 +1462,18 @@ def _read_store(path: Path, store: _UserStore) -> None:
 
 
 def _save_custom_workspaces() -> None:
-    path = _custom_workspace_path()
-    if not path:
+    if not storage.database_path():
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
     # Saves from concurrent requests are serialized, so each writes the latest in-memory state.
     with _SAVE_LOCK:
-        _write_store(path, _current_store())
+        storage.save_payload(_current_owner(), _store_payload(_current_store()))
 
 
 _SAVE_LOCK = threading.Lock()
 
 
-def _write_store(path: Path, store: _UserStore) -> None:
-    payload = {
+def _store_payload(store: _UserStore) -> dict[str, Any]:
+    return {
         "workspaces": [
             {
                 "id": bundle.id,
@@ -1508,15 +1488,6 @@ def _write_store(path: Path, store: _UserStore) -> None:
         "ontology_candidates": store.ontology_candidates,
         "story_hook_overrides": store.story_hook_overrides,
     }
-    # Write to a fresh temp file then rename, so a crash mid-write never leaves a half-written file.
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2)
-        os.replace(tmp_name, path)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
 
 
 def _apply_writing_overrides(registry: dict[str, WorkspaceBundle]) -> None:

@@ -454,9 +454,9 @@ def test_created_workspace_persists_to_configured_runtime_file(tmp_path, monkeyp
     )
     assert response.status_code == 200
     workspace_id = response.json()["id"]
-    assert storage_path.exists()
+    assert (tmp_path / "plotforge.db").exists()
 
-    workspace_module._reset_loaded_stores()  # a restart: memory is gone, only the file remains
+    workspace_module._reset_loaded_stores()  # a restart: memory is gone, only the database remains
     fresh_client = TestClient(create_app(codex_service=StubCodexService()))
     detail = fresh_client.get(f"/api/workspaces/{workspace_id}")
 

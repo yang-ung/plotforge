@@ -9,6 +9,7 @@ rsync -av --delete \
   --exclude '.git' \
   --exclude '.venv' \
   --exclude '__pycache__' \
+  --exclude '.env' \
   ./ "$TARGET_DIR"/
 
 cd "$TARGET_DIR"

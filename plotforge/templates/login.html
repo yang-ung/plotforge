@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>로그인 · PlotForge</title>
+    <link rel="stylesheet" href="/static/styles.css?v=accounts-1" />
+  </head>
+  <body class="auth-page">
+    <main class="auth-shell">
+      <p class="eyebrow">PlotForge</p>
+      <h1 class="auth-title">장편 집필 작업실</h1>
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" data-auth-mode="login" role="tab" aria-selected="true">로그인</button>
+        <button type="button" class="auth-tab" data-auth-mode="signup" role="tab" aria-selected="false">회원가입</button>
+      </div>
+      <form id="auth-form" class="auth-form panel" novalidate>
+        <label data-signup-only hidden>
+          이름 (선택)
+          <input id="auth-display-name" type="text" autocomplete="nickname" maxlength="40" />
+        </label>
+        <label>
+          이메일
+          <input id="auth-email" type="email" autocomplete="email" required />
+        </label>
+        <label>
+          비밀번호
+          <input id="auth-password" type="password" autocomplete="current-password" required />
+          <small class="muted" data-signup-only hidden>8자 이상</small>
+        </label>
+        {% if invite_code_required %}
+        <label data-signup-only hidden>
+          초대 코드
+          <input id="auth-invite-code" type="text" autocomplete="off" />
+        </label>
+        {% endif %}
+        <p id="auth-error" class="auth-error" role="alert" hidden></p>
+        <button id="auth-submit" type="submit">로그인</button>
+      </form>
+    </main>
+    <script src="/static/login.js?v=accounts-1" defer></script>
+  </body>
+</html>

@@ -104,7 +104,7 @@ def test_update_workspace_writing_saves_version_and_persists(tmp_path, monkeypat
     monkeypatch.setenv("PLOTFORGE_CUSTOM_WORKSPACES_PATH", str(tmp_path / "custom_workspaces.json"))
     workspace_store._CUSTOM_WORKSPACES.clear()
     workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
-    workspace_store._LOADED_CUSTOM_PATH = None
+    workspace_store._reset_loaded_stores()
     client = TestClient(create_app())
 
     response = client.put(
@@ -128,7 +128,7 @@ def test_update_workspace_writing_saves_version_and_persists(tmp_path, monkeypat
 
     workspace_store._CUSTOM_WORKSPACES.clear()
     workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
-    workspace_store._LOADED_CUSTOM_PATH = None
+    workspace_store._reset_loaded_stores()
     fresh_client = TestClient(create_app())
     fresh = fresh_client.get("/api/workspaces/royal-mystery").json()
     edited = next(item for item in fresh["writings"] if item["id"] == "episode_royal_02")
@@ -160,7 +160,7 @@ def test_ontology_candidate_approval_rejection_and_graph_diff_persist(tmp_path, 
     workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
     workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
-    workspace_store._LOADED_CUSTOM_PATH = None
+    workspace_store._reset_loaded_stores()
     client = TestClient(create_app())
 
     detail = client.get("/api/workspaces/royal-mystery").json()
@@ -185,7 +185,7 @@ def test_ontology_candidate_approval_rejection_and_graph_diff_persist(tmp_path, 
     workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
     workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
-    workspace_store._LOADED_CUSTOM_PATH = None
+    workspace_store._reset_loaded_stores()
     fresh = TestClient(create_app()).get("/api/workspaces/royal-mystery").json()
     assert not any(item["id"] in {candidate["id"], reject_target["id"]} for item in fresh["ontology_candidates"])
 
@@ -197,7 +197,7 @@ def test_ontology_agent_chat_extracts_pending_candidates_from_agent_response_onl
     workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
-    workspace_store._LOADED_CUSTOM_PATH = None
+    workspace_store._reset_loaded_stores()
 
     class FakeOntologyAgentService:
         def chat_about_ontology(self, request, *, context):
@@ -279,7 +279,7 @@ def test_extract_ontology_from_writing_adds_agent_response_candidates_only(tmp_p
     workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
-    workspace_store._LOADED_CUSTOM_PATH = None
+    workspace_store._reset_loaded_stores()
 
     class FakeWritingOntologyService:
         def extract_ontology_from_writing(self, request, *, context):
@@ -408,7 +408,7 @@ def test_story_hook_status_update_persists_and_requires_known_hook(tmp_path, mon
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
     workspace_store._CUSTOM_STORY_HOOK_OVERRIDES.clear()
-    workspace_store._LOADED_CUSTOM_PATH = None
+    workspace_store._reset_loaded_stores()
     client = TestClient(create_app())
 
     response = client.put(
@@ -428,7 +428,7 @@ def test_story_hook_status_update_persists_and_requires_known_hook(tmp_path, mon
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
     workspace_store._CUSTOM_STORY_HOOK_OVERRIDES.clear()
-    workspace_store._LOADED_CUSTOM_PATH = None
+    workspace_store._reset_loaded_stores()
     fresh = TestClient(create_app()).get("/api/workspaces/royal-mystery").json()
     assert next(item for item in fresh["story_hooks"] if item["id"] == "hook_royal_letter_sender")["status_label"] == "회수 완료"
 
@@ -480,7 +480,7 @@ def test_current_writing_loop_rewrites_selected_episode_with_ontology_context_an
     workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
     workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
-    workspace_store._LOADED_CUSTOM_PATH = None
+    workspace_store._reset_loaded_stores()
 
     class FakeWritingAgent:
         def __init__(self) -> None:
@@ -530,7 +530,7 @@ def test_current_writing_loop_rewrites_selected_episode_with_ontology_context_an
     workspace_store._CUSTOM_WRITING_OVERRIDES.clear()
     workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
-    workspace_store._LOADED_CUSTOM_PATH = None
+    workspace_store._reset_loaded_stores()
     fresh = TestClient(create_app()).get("/api/workspaces/royal-mystery").json()
     persisted = [item for item in fresh["writings"] if item["id"] == "episode_royal_02"]
     assert len(persisted) == 1
@@ -552,7 +552,7 @@ def _reset_store(tmp_path, monkeypatch) -> None:
     workspace_store._CUSTOM_WRITING_ADDITIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
-    workspace_store._LOADED_CUSTOM_PATH = None
+    workspace_store._reset_loaded_stores()
 
 
 class FakeReviser:
@@ -1190,7 +1190,7 @@ def test_rewriting_an_episode_does_not_pass_old_approvals_to_new_changes(tmp_pat
     assert client.put(f"/api/workspaces/royal-mystery/ontology-candidates/{archived_id}", json={"status": "pending"}).status_code == 200
     workspace_store._CUSTOM_ONTOLOGY_DECISIONS.clear()
     workspace_store._CUSTOM_ONTOLOGY_CANDIDATES.clear()
-    workspace_store._LOADED_CUSTOM_PATH = None
+    workspace_store._reset_loaded_stores()
     reloaded = client.get("/api/workspaces/royal-mystery").json()
     assert approved_name not in [item["target_name"] for item in reloaded["approved_updates"]]
     assert archived_id in {item["id"] for item in reloaded["ontology_candidates"]}

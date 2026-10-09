@@ -145,7 +145,7 @@ def signup(request: SignupRequest) -> User:
     if len(request.password) < MIN_PASSWORD_LENGTH:
         raise AuthError(f"비밀번호는 {MIN_PASSWORD_LENGTH}자 이상이어야 해요.")
     expected_code = os.environ.get("PLOTFORGE_SIGNUP_CODE", "").strip()
-    if expected_code and not hmac.compare_digest(request.invite_code.strip(), expected_code):
+    if expected_code and not hmac.compare_digest(request.invite_code.strip().encode("utf-8"), expected_code.encode("utf-8")):
         raise AuthError("초대 코드가 맞지 않아요.")
     user = User(id=uuid.uuid4().hex, email=email, display_name=request.display_name.strip())
     password_hash = _hash_password(request.password)

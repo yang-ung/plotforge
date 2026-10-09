@@ -113,3 +113,32 @@ def test_first_account_inherits_existing_single_user_data(tmp_path, monkeypatch)
     _signup(guest, "guest@example.com")
     assert _body(owner) == "로그인 전 원고"
     assert _body(guest) != "로그인 전 원고"
+
+
+def test_non_ascii_invite_code_is_compared_safely(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+    monkeypatch.setenv("PLOTFORGE_SIGNUP_CODE", "소설쓰기")
+    client = _client()
+    wrong = client.post("/api/auth/signup", json={"email": "a@example.com", "password": "password123", "invite_code": "틀림"})
+    assert wrong.status_code == 400
+    _signup(client, "a@example.com", invite_code="소설쓰기")
+
+
+def test_concurrent_saves_of_one_account_all_land(tmp_path, monkeypatch) -> None:
+    _setup(tmp_path, monkeypatch)
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = _client()
+    _signup(client, "a@example.com")
+
+    def save(index: int) -> int:
+        url = f"/api/workspaces/royal-mystery/writings/episode_royal_0{1 + index % 2}"
+        return client.put(url, json={"title": f"{1 + index % 2}화 · 제목", "body": f"원고 {index}"}).status_code
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert set(pool.map(save, range(16))) == {200}
+    assert not list(tmp_path.glob("users/*/*.tmp"))
+    workspace_store._reset_loaded_stores()
+    bodies = {item["id"]: item["body"] for item in client.get("/api/workspaces/royal-mystery").json()["writings"]}
+    assert bodies["episode_royal_01"].startswith("원고 ")
+    assert bodies["episode_royal_02"].startswith("원고 ")

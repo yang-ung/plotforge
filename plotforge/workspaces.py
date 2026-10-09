@@ -10,6 +10,7 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 import re
+import tempfile
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
@@ -1476,7 +1477,15 @@ def _save_custom_workspaces() -> None:
     if not path:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    store = _current_store()
+    # Saves from concurrent requests are serialized, so each writes the latest in-memory state.
+    with _SAVE_LOCK:
+        _write_store(path, _current_store())
+
+
+_SAVE_LOCK = threading.Lock()
+
+
+def _write_store(path: Path, store: _UserStore) -> None:
     payload = {
         "workspaces": [
             {
@@ -1492,10 +1501,15 @@ def _save_custom_workspaces() -> None:
         "ontology_candidates": store.ontology_candidates,
         "story_hook_overrides": store.story_hook_overrides,
     }
-    # Write then rename so a crash mid-write never leaves a half-written file.
-    tmp_path = path.with_suffix(path.suffix + ".tmp")
-    tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp_path.replace(path)
+    # Write to a fresh temp file then rename, so a crash mid-write never leaves a half-written file.
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
 
 
 def _apply_writing_overrides(registry: dict[str, WorkspaceBundle]) -> None:

@@ -1,60 +1,101 @@
 # PlotForge
 
-PlotForge is a story ontology workspace for novel writing. It combines structured entities, timeline-aware knowledge, scene metadata, and validation checks inside a lightweight web UI.
+PlotForge helps fiction writers catch continuity errors by checking what a viewpoint character can know in each chapter.
 
-## Features
-- character / faction / place / event / scene ontology models
-- timeline-aware relation and knowledge queries
-- scene validation for dead-character continuity breaks and POV knowledge leaks
-- FastAPI backend with a simple browser UI
-- OCI-friendly Docker deployment on localhost reverse-proxied by Nginx Proxy Manager
+![Terminal recording of PlotForge flagging Mara's early reveal in chapter two and clearing the same reveal in chapter five](docs/media/scene-validation.gif)
 
-## Run locally
-```bash
-python -m pip install -e '.[dev]'
-uvicorn plotforge.app:app --reload
+*The Tide Ledger* · Offline terminal recording, 13 seconds. Both results come from the running scene-validation API.
+
+**Stack** · Python 3.11+, FastAPI, Pydantic, Jinja2, vanilla JavaScript, SQLite. Optional text generation uses HTTPX and a Responses-compatible provider.
+
+## What It Does
+
+The Korean-language writing desk keeps episodes alongside a story’s characters, factions, places, relationships and events. A scene specifies its chapter, participants, viewpoint and the facts it reveals. PlotForge can then answer a narrow editorial question with a specific scene and fact attached to its answer.
+
+## Why I Built It
+
+A note saying “Mara knows the lantern signal” leaves out the detail that matters during revision. **When did she learn it?** If a scene moves earlier in the book, a perfectly accurate character note can still produce a continuity error. PlotForge gives knowledge a holder and a chapter range so the writer can check that edit.
+
+## Key Features
+
+- **Episode editor.** Save a manuscript with a change note, reopen it and inspect earlier versions.
+- **Chapter-aware continuity.** Check a scene’s declared reveals against its viewpoint character’s knowledge. A separate rule flags participants recorded as dead by that chapter.
+- **Setting review.** Inspect proposed changes to the story world, approve or reject them, and reopen a decision. Approved notes become available as context for later AI requests.
+- **Scene drafting.** An optional provider can generate prose. The scene workflow requests a plan and a draft, checks suggested reveals locally, then gives the findings to the review step.
+- **Revision previews.** Review a proposed edit before applying it. The editor sends the base revision so the server can reject a stale preview.
+
+## Demo
+
+Mara learns that the east lantern marks safe water in chapter 5. Two scenes declare that same reveal from her viewpoint.
+
+| Scene | Chapter | Actual API result |
+| --- | ---: | --- |
+| `quay` | 2 | `pov_knowledge_leak` for `mara`, with the fact and chapter |
+| `crossing` | 5 | `issues: []` |
+
+The recording above shows two live HTTP requests to the local server. The opening summary comes from the same fictional workspace the server loaded. The validator compares exact fact strings in structured scene data. A sentence typed into the editor alone does not declare a reveal. [Demo input](docs/demo/tide-ledger.json)
+
+![PlotForge writing desk showing a saved fictional ferry scene, the episode list, revision history and scene tools](docs/media/writing-desk.png)
+
+*The same fictional setting in a separate editor session.* This screenshot shows a manually entered episode saved as revision 2 in the browser.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    UI["Writing desk · Jinja2 and JavaScript"] --> API["FastAPI routes and session middleware"]
+    API --> Registry["Owner's workspaces and manuscript revisions"]
+    Registry --> DB[("SQLite · current data and history")]
+    API --> Scene["Scene with chapter, viewpoint and reveals"]
+    Scene --> Rules["Match active knowledge and check death events"]
+    Rules --> Issues["Issue codes, scene IDs and chapters"]
+    Registry --> Context["Selected manuscript and approved setting notes"]
+    Context --> AI["Optional model call · draft or revise"]
+    AI --> Preview["Revision preview"]
+    Preview -->|Writer applies edit| Registry
 ```
 
-Open http://127.0.0.1:8000
+The writing desk reads the workspace registry. The standalone validation route can instead load a workspace from JSON, which lets a writer replay a scene check with a small fixture. [Routes](plotforge/app.py) · [Story model and rules](plotforge/ontology.py)
 
-## Test
-```bash
-pytest -q
+## Technical Highlights
+
+- **Time is part of a fact.** Knowledge and relationships use inclusive chapter bounds. An open end means the fact stays active. Different characters can know the same fact at different times. [Story model](plotforge/ontology.py)
+- **The writer controls revisions.** Applying the body from a reviewed preview reuses that text. A later save changes the revision and can invalidate the preview. [Workspace operations](plotforge/workspaces.py) · [Regression tests](tests/test_workspaces.py)
+- **Generation has a traceable boundary.** The provider adapter sends a streamed Responses request and assembles the text. For scene generation, Pydantic parses it into a title, summary, prose draft and suggested reveals. Automated endpoint tests inject a stub service. [Provider adapter](plotforge/codex.py) · [Generation tests](tests/test_codex.py)
+- **Saved work has a recovery path.** With storage configured, SQLite keeps an owner’s current workspace payload and spaced history snapshots. Saves also trigger a daily database backup. [Storage](plotforge/storage.py) · [History utility](scripts/restore_history.py)
+
+## Getting Started
+
+From a checkout, create a clean virtual environment with Python 3.11 or newer. These commands use a POSIX shell.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev]'
 ```
 
-## Docker
-```bash
-docker compose up --build
+Start the local demo with a fresh home directory and a separate data directory. The clean environment keeps the demo independent of existing provider accounts.
+
+```sh
+demo_home=$(mktemp -d)
+env -i HOME="$demo_home" PATH="$PWD/.venv/bin:/usr/bin:/bin" \
+  PLOTFORGE_CUSTOM_WORKSPACES_PATH="$demo_home/data/workspaces.json" \
+  PLOTFORGE_WORKSPACE_JSON="$PWD/docs/demo/tide-ledger.json" \
+  .venv/bin/python -m uvicorn plotforge.app:app --host 127.0.0.1 --port 8000
 ```
 
-App will bind to `127.0.0.1:8781` on the host by default.
+Open `http://127.0.0.1:8000` for the writing desk and its built-in workspaces. In a second terminal, replay the JSON fixture against the validation API.
 
-## OCI deployment
-```bash
-chmod +x scripts/deploy_oci.sh
-TARGET_DIR=/opt/plotforge PORT=8781 ./scripts/deploy_oci.sh
+```sh
+curl -fsS http://127.0.0.1:8000/api/scenes/quay/validation
+curl -fsS http://127.0.0.1:8000/api/scenes/crossing/validation
 ```
 
-This deployment expects the existing Docker network named `proxy` so the Nginx Proxy Manager container can reach `plotforge:8000` directly.
+To run the tests from the checkout, use `.venv/bin/python -m pytest -q`.
 
-To register the reverse-proxy host on the OCI box:
-```bash
-sudo python3 scripts/register_npm_proxy.py
-sudo docker restart npm-app-1
-```
+## Project Status
 
-That writes a manual proxy include for `pf.rsquared.kr` and forwards it to `plotforge:8000` on the shared Docker `proxy` network.
-SSL can be added later in NPM once DNS is live.
+Version 0.1.0. Local verification on Python 3.12 covered a clean install, server startup, both scene checks, a browser save and reload, and the manuscript consistency panel. All 95 tests passed with one dependency deprecation warning. A separate offline check passed two simulated text deltas through the production provider adapter and recovered the expected scene draft. Live model output quality and deployment were outside this run.
 
-## Accounts
-With `PLOTFORGE_REQUIRE_LOGIN=1` (set in `docker-compose.yml`) every visitor signs up or logs in at `/login`, and each account gets its own copy of the works and manuscripts.
+## License and Privacy
 
-- Accounts, sessions and every account's works live in one SQLite file, `/app/data/plotforge.db`. Data from the older `custom_workspaces.json` files is moved in the first time it is read; the files are left in place.
-- Backups: a copy of the whole database is written once a day to `/app/data/backups/` (last 14 days kept), and each account keeps up to 50 earlier copies of its data, at most one per 10 minutes. To restore from a daily backup, stop the app and copy the file over `plotforge.db`. To roll one account back, use `scripts/restore_history.py` (see the file for steps).
-- The first account created inherits the data saved before login existed (`/app/data/custom_workspaces.json`).
-- To limit sign-up to people you invite, put `PLOTFORGE_SIGNUP_CODE=<code>` in `/opt/plotforge/.env` on the server; the deploy script keeps that file.
-- All accounts share one AI connection. Put `OPENAI_API_KEY=<key>` in `/opt/plotforge/.env` to use an OpenAI API key (optionally `PLOTFORGE_CODEX_MODEL=<model>` to pick the model); without it the server's Hermes ChatGPT login is used.
-- Five wrong passwords for one email from one address, or twenty failed attempts from one address, pause logins from there for 15 minutes.
-- Login cookies are marked `Secure` only over HTTPS, so turn on SSL for `pf.rsquared.kr` in NPM.
-
-Without `PLOTFORGE_REQUIRE_LOGIN` (local `uvicorn`), the app runs single-user with no login.
+This repository currently includes no license file. The demo uses fictional characters and original sample prose. Local single-user mode runs without a login. If enabled, the AI integration sends selected manuscript and setting context to the configured provider. Separate accounts use owner-scoped storage and share the server’s provider connection. [Account handling](plotforge/auth.py) · [Provider requests](plotforge/codex.py)

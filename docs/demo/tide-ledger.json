@@ -1,0 +1,35 @@
+{
+  "project": {
+    "name": "The Tide Ledger",
+    "premise": "An apprentice pilot has to bring a ferry home after the channel markers go dark.",
+    "genre": "Coastal mystery",
+    "focus": "What Mara knows about the crossing"
+  },
+  "entities": [
+    { "id": "mara", "entity_type": "character", "name": "Mara", "summary": "Apprentice ferry pilot" }
+  ],
+  "knowledge_facts": [
+    {
+      "id": "lantern-signal",
+      "knower_id": "mara",
+      "fact": "The east lantern marks safe water.",
+      "span": { "start_chapter": 5 }
+    }
+  ],
+  "scenes": [
+    {
+      "id": "quay",
+      "chapter": 2,
+      "pov_character_id": "mara",
+      "goal": "Choose a route across the channel",
+      "revealed_facts": ["The east lantern marks safe water."]
+    },
+    {
+      "id": "crossing",
+      "chapter": 5,
+      "pov_character_id": "mara",
+      "goal": "Bring the ferry through the east channel",
+      "revealed_facts": ["The east lantern marks safe water."]
+    }
+  ]
+}
